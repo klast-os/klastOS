@@ -1,0 +1,10 @@
+[package]
+name = "klastos-bcm283x"
+description = "Shared BCM2835/BCM2837 peripheral drivers (UART, System Timer, VideoCore IV Mailbox & Framebuffer) parameterized by PERIPHERAL_BASE"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+klastos-hal.workspace = true

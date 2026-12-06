@@ -1,0 +1,14 @@
+[package]
+name = "klastos-kernel"
+description = "Architecture-agnostic cooperative actor microkernel and heap allocator for KlastOS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[features]
+default = ["global-allocator"]
+global-allocator = []
+
+[dependencies]
+klastos-hal.workspace = true

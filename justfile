@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Justfile wrapper delegating to KlastOS Makefile targets
+
+default: build
+
+# Build both rpi-zero (kernel.img) and rpi-zero2 (kernel8.img)
+build:
+    make build
+
+# Build ARMv6 Raspberry Pi Zero / Zero W image (kernel.img)
+build-rpi-zero:
+    make build-rpi-zero
+
+# Alias for build-rpi-zero
+rpi-zero:
+    make rpi-zero
+
+# Build 64-bit AArch64 Raspberry Pi Zero 2 W / Pi 3B+ image (kernel8.img)
+build-rpi-zero2:
+    make build-rpi-zero2
+
+# Alias for build-rpi-zero2
+rpi-zero2:
+    make rpi-zero2
+
+# Boot default board (rpi-zero2 on QEMU -M raspi3b with framebuffer window + UART stdio)
+run:
+    make run
+
+# Boot ARMv6 kernel.img in QEMU (-M raspi0) with framebuffer window + UART stdio
+run-rpi-zero:
+    make run-rpi-zero
+
+# Boot 64-bit AArch64 kernel8.img in QEMU (-M raspi3b) with framebuffer window + UART stdio
+run-rpi-zero2:
+    make run-rpi-zero2
+
+# Boot ARMv6 ELF directly in QEMU (-M raspi0)
+run-elf-rpi-zero:
+    make run-elf-rpi-zero
+
+# Boot 64-bit AArch64 ELF directly in QEMU (-M raspi3b)
+run-elf-rpi-zero2:
+    make run-elf-rpi-zero2
+
+# Verify dependency graphs contain no std crates on both ARMv6 and AArch64
+check-nostd:
+    make check-nostd
+
+# Disassemble ARMv6 kernel ELF to kernel-rpi-zero.disasm
+disasm-rpi-zero:
+    make disasm-rpi-zero
+
+# Disassemble AArch64 kernel ELF to kernel-rpi-zero2.disasm
+disasm-rpi-zero2:
+    make disasm-rpi-zero2
+
+# Clean build artifacts
+clean:
+    make clean

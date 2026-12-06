@@ -1,0 +1,28 @@
+[package]
+name = "klastos-bsp-rpi-zero"
+description = "KlastOS Board Support Package for Raspberry Pi Zero / Zero W (BCM2835)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "klastos-rpi-zero"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = ["pl011-uart"]
+# Primary UART0 (PL011 @ 0x20201000) — default for QEMU `-M raspi0 -serial stdio`
+# and physical Pi Zero / Zero W with `dtoverlay=miniuart-bt`.
+pl011-uart = []
+# Secondary UART1 (Mini-UART @ 0x20215000) — optional for Pi Zero W when Bluetooth keeps PL011.
+mini-uart = []
+
+[dependencies]
+klastos-hal.workspace = true
+klastos-bcm283x.workspace = true
+klastos-kernel.workspace = true
+klastos-services.workspace = true
+klastos-arch-arm.workspace = true

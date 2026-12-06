@@ -1,0 +1,43 @@
+# Workspace root for KlastOS
+# Licensed under the GNU General Public License v3.0 (GPL-3.0-only)
+
+[workspace]
+resolver = "2"
+members = [
+    "crates/hal",
+    "crates/bcm283x",
+    "crates/kernel",
+    "crates/services",
+    "crates/arch-arm",
+    "crates/arch-aarch64",
+    "crates/bsp-rpi-zero",
+    "crates/bsp-rpi3",
+]
+default-members = [
+    "crates/bsp-rpi-zero",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2024"
+license = "GPL-3.0-only"
+authors = ["KlastOS Contributors"]
+
+[workspace.dependencies]
+klastos-hal = { path = "crates/hal" }
+klastos-bcm283x = { path = "crates/bcm283x" }
+klastos-kernel = { path = "crates/kernel" }
+klastos-services = { path = "crates/services" }
+klastos-arch-arm = { path = "crates/arch-arm" }
+klastos-arch-aarch64 = { path = "crates/arch-aarch64" }
+
+[profile.dev]
+panic = "abort"
+opt-level = 1
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+debug = true

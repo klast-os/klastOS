@@ -1,0 +1,45 @@
+# KlastOS Cargo Configuration
+# Default target: Raspberry Pi Zero W (BCM2835, ARM1176JZF-S, ARMv6K + VFPv2)
+# Override with `--target aarch64-unknown-none` for Raspberry Pi Zero 2 W / Pi 3B+ (BCM2837)
+
+[build]
+target = "targets/armv6k-none-eabihf.json"
+
+[unstable]
+build-std = ["core", "alloc"]
+build-std-features = ["compiler-builtins-mem"]
+json-target-spec = true
+
+# Milestone 1: Raspberry Pi Zero / Zero W (BCM2835 ARMv6K hard-float)
+[target.armv6k-none-eabihf]
+rustflags = [
+    "-C", "link-arg=-Tcrates/bsp-rpi-zero/linker.ld",
+    "-C", "target-cpu=arm1176jzf-s",
+]
+
+# Upstream built-in alias (ARMv6K + VFPv2 bare-metal)
+[target.armv6-none-eabihf]
+rustflags = [
+    "-C", "link-arg=-Tcrates/bsp-rpi-zero/linker.ld",
+    "-C", "target-cpu=arm1176jzf-s",
+]
+
+# Milestone 2: Raspberry Pi Zero 2 W / Pi 3B+ (BCM2837 Cortex-A53 64-bit AArch64)
+# Note: built-in `aarch64-unknown-none` already enables `+v8a,+strict-align,+neon`.
+[target.aarch64-unknown-none]
+rustflags = [
+    "-C", "link-arg=-Tcrates/bsp-rpi3/linker.ld",
+    "-C", "target-cpu=cortex-a53",
+]
+
+# Future: Allwinner H3 (Orange Pi PC Plus, Cortex-A7 ARMv7-A)
+[target.armv7a-none-eabihf]
+rustflags = [
+    "-C", "target-cpu=cortex-a7",
+]
+
+# Future: 64-bit RISC-V (RV64GC)
+[target.riscv64gc-unknown-none-elf]
+rustflags = [
+    "-C", "code-model=medany",
+]

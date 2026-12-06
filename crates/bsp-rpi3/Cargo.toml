@@ -1,0 +1,28 @@
+[package]
+name = "klastos-bsp-rpi3"
+description = "KlastOS Board Support Package for Raspberry Pi Zero 2 W and Pi 3B+ (BCM2837, AArch64)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "klastos-rpi-zero2"
+path = "src/main.rs"
+test = false
+bench = false
+
+[features]
+default = ["pl011-uart"]
+# Primary UART0 (PL011 @ 0x3F201000) — default for QEMU `-M raspi3b -serial stdio`
+# and physical Pi Zero 2 W / Pi 3B+ with `dtoverlay=miniuart-bt`.
+pl011-uart = []
+# Secondary UART1 (Mini-UART @ 0x3F215000) — optional when Bluetooth retains PL011.
+mini-uart = []
+
+[dependencies]
+klastos-hal.workspace = true
+klastos-bcm283x.workspace = true
+klastos-kernel.workspace = true
+klastos-services.workspace = true
+klastos-arch-aarch64.workspace = true

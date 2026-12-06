@@ -1,0 +1,9 @@
+[package]
+name = "klastos-arch-aarch64"
+description = "Low-level ARMv8-A (AArch64) startup assembly, EL2->EL1 transition, CPU barriers, and exception vectors for KlastOS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
