@@ -21,7 +21,7 @@
 | `run [--bg] <fișier.ks> [&]` | lansează `script` | Rulează un program KlastScript `.ks` (`--bg` / `&` în fundal). |
 | `repl` | lansează `script` | Sesiune interactivă KlastScript (`ks> ` / `..> `; `exit` pentru ieșire). |
 | `kill <actor_id>` | `Scheduler` | Trimite `TerminateActor` urgent unui actor non-sistem (`7`, `#7`, `actor#7`). |
-| `ps` *(sau `actors`)* | `telemetry` | Tabelul actorilor activi (ID, nume, stare, mesaje, inbox, octeți heap). |
+| `ps` *(sau `actors`)* | `telemetry` | Tabelul actorilor activi (ID, nume, STARE, mesaje, inbox, octeți heap). STAREA este derivată: `RUN` = shell-ul însuși, `READY` = `Ready` cu mesaje în așteptare, `WAIT` = `Ready` și inactiv, `FW_WT` / `NO_FW` / `INIT` = `WaitingForFirmware` / `Failed` / `Uninitialized`. |
 | `top` | `telemetry`+`wm`+`net` | Panou interactiv la 2 Hz cu memoria, rețeaua, ferestrele și actorii (`q` ieșire). |
 | `klastfetch` *(sau `neofetch`)* | `telemetry` | Insigna Mochi `96×96`, arhitectura CPU, compozitorul, actorii și memoria. |
 | `mem` / `uptime` | `telemetry` | Statistici detaliate `FreeListAllocator` (`16 MiB`) / timp funcționare `1 MHz`. |
@@ -45,7 +45,7 @@
 | **Shell / Script** | `Ctrl+C` (`0x03`) | Întrerupe scriptul `.ks` / dialogul TUI din prim-plan sau închide `top`. |
 | **Shell** | `Ctrl+U` / `Ctrl+L` | Șterge linia curentă (`Ctrl+U`) / curăță ecranul terminalului (`Ctrl+L`). |
 | **`KlastEdit` (Oricând)** | `Ctrl+S` / `Ctrl+R` | Salvează pe cardul FAT32 / Reîncarcă fișierul de pe cardul FAT32. |
-| **`KlastEdit` (Oricând)** | `Ctrl+E` / `Ctrl+Q` | Execută verbul Acme (`wc`, `sort`, `trim`, `upper`, `lower`, `toggle`) / Închide. |
+| **`KlastEdit` (Oricând)** | `Ctrl+E` / `Ctrl+Q` | Execută verbul Acme (`wc`, `sort`, `trim`, `upper`, `lower`) / Închide. |
 | **`KlastEdit` (Normal)** | `i` `a` `o` `O` / `Esc` | Intră în modul `INSERT` / Revine în modul `NORMAL`. |
 | **`KlastEdit` (Normal)** | `h j k l` `0 $` `gg G` `x` `dd` | Deplasare cursor, capete linie, început/sfârșit fișier, ștergere caracter/linie. |
 | **`KlastEdit` (Normal)** | `Tab` / `:w` `:wq` `:q!` `:e!` | Focalizează bara Acme `[ Save \| Reload \| Exec \| Close ]` / Comenzi fișier. |

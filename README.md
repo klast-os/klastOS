@@ -19,14 +19,15 @@
   <a href="#target-hardware-roadmap">Hardware Roadmap</a> &bull;
   <a href="#mascot--official-wallpapers">Mascot &amp; Wallpapers</a> &bull;
   <a href="#building--running-in-qemu">Quick Start</a> &bull;
-  <a href="#github-pages-landing-page">Landing Page</a>
+  <a href="#github-pages-landing-page">Landing Page</a> &bull;
+  <a href="../../releases/latest">Print PDFs (latest release)</a>
 </p>
 
 ---
 
 **KlastOS** is a clean-room operating system written from scratch in `#![no_std]` Rust (Edition 2024) under the **GNU General Public License v3.0 (`GPL-3.0-only`)**. It discards POSIX legacy—no `fork()`, no integer file descriptors, and no shared-memory multi-threading with mutexes—in favor of **strict actor isolation** over bounded typed IPC mailboxes.
 
-In roughly **639 KiB** (`kernel8.img` on 64-bit AArch64; **682 KiB** `kernel.img` on 32-bit ARMv6), KlastOS boots directly into a double-buffered `1024×768` graphical desktop featuring its own tiling/monocle window compositor (`KlastWM`), a `smoltcp` + `embedded-tls` **TLS 1.3** network stack seeded by hardware TRNG, a persistent **FAT32** SD/EMMC storage & chunked firmware streaming service, a Plan 9 Acme-inspired modal text editor (`KlastEdit`), and a privacy-hardened native HTML/Markdown reader (`KlastBrowser`).
+In under **1 MiB** (`kernel8.img` on 64-bit AArch64, `kernel.img` on 32-bit ARMv6), KlastOS boots directly into a double-buffered `1024×768` graphical desktop featuring its own tiling/monocle window compositor (`KlastWM`), a `smoltcp` + `embedded-tls` **TLS 1.3** network stack seeded by hardware TRNG, a persistent **FAT32** SD/EMMC storage & chunked firmware streaming service, a Plan 9 Acme-inspired modal text editor (`KlastEdit`), and a privacy-hardened native HTML/Markdown reader (`KlastBrowser`).
 
 ---
 
@@ -50,7 +51,16 @@ All captures below are direct `1024×768` `XRGB8888` VideoCore IV linear framebu
 
 - **Zero UNIX/POSIX Legacy:** No `fork()`, no `errno`, no global mutable VFS locks, and no shared-memory threads. Concurrency is modeled purely through asynchronous message passing.
 - **Everything Is an Actor (`klastos-kernel`):** Every driver, filesystem, network stack, compositor, and GUI application implements [`Actor`](crates/kernel/src/actor.rs) with 100% private state and a bounded ring-buffer mailbox of typed [`Message`](crates/kernel/src/actor.rs) variants.
-- **Exact Per-Actor Heap Attribution:** The coalescing free-list global allocator (`16 MiB` arena) attributes every allocation to the active actor and transfers byte credit across IPC boundaries (`Message::owned_heap_bytes()`) so retained `DrawList` buffers never cause accounting drift.
+- **Per-Actor Heap Attribution:** The coalescing free-list global allocator (`16 MiB` arena) attributes every allocation to the active actor and transfers byte credit across IPC boundaries (`Message::owned_heap_bytes()`) so retained `DrawList` buffers never cause accounting drift. Attribution is measured as the per-turn heap delta plus transferred message bytes (with a 64-byte floor per actor), so an allocation created and freed within the same turn nets to zero — read `ps`/`top` heap numbers as ownership, not as allocation counts.
+
+### Design Boundaries (Non-Goals)
+
+- **No MMU-based isolation:** the MMU stays off; actor isolation comes from Rust's type system and `#![forbid(unsafe_code)]` in `hal`/`gfx`/`services`/`klastscript`, not from page faults. `unsafe` exists only in `kernel` (allocator), `bcm283x` (MMIO), `arch-*`, and the BSPs.
+- **Single core, polling instead of interrupts:** secondary cores are parked in `boot.s` and IRQs stay masked at the CPU; the scheduler polls non-blocking hardware FIFOs in `Scheduler::poll_io_and_step`.
+- **One address space, one 16 MiB heap** carved from SDRAM above the boot stack; there is no virtual memory, swap, or `fork()` — only actors and owned message passing.
+- **One monolithic `Message` enum** in `klastos-kernel` shared by all actors — a deliberate trade-off for fully typed IPC; every actor either matches the variants it cares about or ignores the rest with a catch-all arm.
+
+See the bilingual [OS manual](docs/os-manual) (EN/RO) for the full rationale.
 - **Strict Hardware Abstraction & Memory Safety:** `crates/kernel` and `crates/services` contain **zero** inline assembly or MMIO register addresses. Furthermore, `crates/hal`, `crates/gfx`, and `crates/services` enforce `#![forbid(unsafe_code)]` and `#![deny(missing_docs)]`.
 
 ---
@@ -67,6 +77,9 @@ All captures below are direct `1024×768` `XRGB8888` VideoCore IV linear framebu
 | **`StorageActor`** | [`storage.rs`](crates/services/src/storage.rs) | Exclusive owner of the BCM283x Arasan EMMC/SDHC block driver and `embedded-sdmmc` FAT32 + VFAT LFN filesystem. Also implements cooperative non-blocking `2 KiB` chunked binary streaming (`StorageCmd::ReadBlob`) for up to `512 KiB` hardware blobs. |
 | **`WifiBootstrapActor`** | [`firmware.rs`](crates/services/src/firmware.rs) | Boot-time dependency sequencer (`Uninitialized` -> `WaitingForFirmware` -> `Ready`) that streams `/firmware/brcmfmac43430-sdio.{bin,txt}` (Pi Zero W) or `brcmfmac43436-sdio.{bin,txt}` (Pi Zero 2 W) from FAT32 with IEEE CRC-32 verification while keeping UI & UART actors responsive. |
 | **`TelemetryActor`** | [`telemetry.rs`](crates/services/src/telemetry.rs) | Periodic kernel heartbeat emitter and microsecond IPC `Ping`/`Pong` round-trip latency profiler. |
+| **`GpioActor`** | [`gpio.rs`](crates/services/src/gpio.rs) | Isolated GPIO service enforcing a 19-pin user-safe header allowlist (protects UART/SPI/SD-EMMC/Wi-Fi pins) with optional live transition tracing. |
+| **`ScriptActor`** | [`script.rs`](crates/services/src/script.rs) | Hosts the KlastScript VM (`run <file.ks>`, `repl`) with a 256-step cooperative budget per turn, resumable host calls (`input`, `sleep_ms`, `gpio_*`, `canvas_*`), TUI dialogs, and `Ctrl+C` / `kill` support. |
+| **`DemoMonitorActor`** | [`demo.rs`](crates/services/src/demo.rs) | Live system-monitor window spawned via `spawn demo`: heap gauges, message-routing activity bars, and the active actor table. |
 
 ---
 
@@ -138,7 +151,8 @@ klastos/
 ├── tools/
 │   ├── fetch_firmware.py           # Downloads or copies brcmfmac43430/43436 SDIO Wi-Fi blobs into /firmware/
 │   ├── mkfat32.py                  # Pure-Python 64 MiB MBR+FAT32 sd.img generator (/welcome.txt, /bookmarks.md)
-│   └── slip_gateway.py             # Host SLIP-over-UART1 DHCPv4/DNS/SNTPv4/HTTP/TLS 1.3 bridge
+│   ├── slip_gateway.py             # Host SLIP-over-UART1 DHCPv4/DNS/SNTPv4/HTTP/TLS 1.3 bridge
+│   └── build_manual_pdf.sh + compile_*_typst.py + typst/   # Blurb 5x8 print-manual pipeline -> dist/print/ (git-ignored)
 ├── Makefile                        # Multi-board build, no_std audit, FAT32 sd.img & QEMU runner
 └── justfile                        # Convenience task aliases
 ```
@@ -152,7 +166,7 @@ klastos/
 During `cargo build`, `crates/gfx/build.rs` watches `../../assets/klastos_logo.jpeg` and automatically generates `klastos_logo_256.alpha` and `klastos_logo_96.alpha` in Cargo's `OUT_DIR`:
 
 ```sh
-make build              # Builds ARMv6 kernel.img (682 KiB) + AArch64 kernel8.img (639 KiB)
+make build              # Builds ARMv6 kernel.img + AArch64 kernel8.img (both under 1 MiB)
 make fetch-firmware     # Optional: populates /firmware/ on sd.img with CYW43430 & CYW43436 blobs
 make check-nostd        # Verifies 100% #![no_std] dependency graph across both targets
 ```
@@ -187,7 +201,18 @@ make run-rpi-zero
 - `net status` / `net ntp` / `ping [host]` / `fetch <http(s)://...>` — query IPv4/TLS 1.3 state, sync SNTPv4 clock, send ICMPv4 echo, or fetch web pages
 - `wm layout monocle|tiling` (`Ctrl+T`) / `wm focus <id>` (`Ctrl+N`) / `wm close <id>` / `spawn demo` — control `KlastWM` tiling windows
 
-### 4. Booting on Real Raspberry Pi Hardware
+### 4. Tests & Print Manuals
+
+```sh
+make test-examples      # Host-side: every examples/en|ro/*.ks must parse (cargo test -p klastos-klastscript)
+make manual-pdf         # Volume II: KlastScript kids' manual (EN/RO) -> dist/print/
+make os-manual-pdf      # Volume I: KlastOS system manual (EN/RO) -> dist/print/
+make all-docs           # Both manuals + regenerate sd.img
+```
+
+The print pipeline (`tools/build_manual_pdf.sh` driving `tools/compile_os_manual_typst.py`, `tools/compile_manual_typst.py`, `tools/prepare_print_assets.py`, `tools/split_manual_languages.py`, `tools/blurb_spine.py`) needs only `python3`, a `typst` binary, and a sans-serif font with Romanian diacritics (DejaVu Sans / Liberation Sans). The `dist/` output folder is git-ignored; print-ready PDFs are built in CI and published as assets of each GitHub release — see [Print PDFs](../../releases/latest).
+
+### 5. Booting on Real Raspberry Pi Hardware
 
 Format a microSD card as MBR + FAT32 (`bootfs`), place standard Raspberry Pi firmware (`bootcode.bin`, `start.elf`, `fixup.dat`) alongside either `kernel.img` (**Pi Zero / Zero W**) or `kernel8.img` (**Pi Zero 2 W / Pi 3B+**, with `arm_64bit=1` in `config.txt`), and optionally copy `/welcome.txt`, `/bookmarks.md`, and `/firmware/brcmfmac4343*-sdio.{bin,txt}` to the root directory.
 

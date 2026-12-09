@@ -32,7 +32,6 @@ extern crate alloc;
 pub mod browser;
 pub mod compositor;
 pub mod demo;
-pub mod display;
 pub mod editor;
 pub mod firmware;
 pub mod gpio;
@@ -50,7 +49,6 @@ pub use browser::{
 };
 pub use compositor::{COMPOSITOR_ACTOR_NAME, CompositorActor, present_boot_splash_step};
 pub use demo::{DEMO_ACTOR_NAME, DemoMonitorActor};
-pub use display::{DISPLAY_ACTOR_NAME, DisplayActor};
 pub use editor::{EDITOR_ACTOR_NAME, KlastEditActor};
 pub use firmware::{
     Cyw43FirmwareProfile, FW_BCM43430_BIN, FW_BCM43430_TXT, FW_BCM43436_BIN, FW_BCM43436_TXT,

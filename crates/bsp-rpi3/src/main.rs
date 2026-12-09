@@ -7,7 +7,8 @@
 //! Brings up the BCM2837 UART console (`0x3F20_1000`), 1 MHz System Timer (`0x3F00_3000`),
 //! 16 MiB coalescing free-list kernel heap, VideoCore IV double-buffered linear framebuffer
 //! via Property Tag Mailbox (`0x3F00_B880`), and cooperative actor scheduler running
-//! `TelemetryActor`, `DisplayActor`, and `ShellActor`.
+//! `TelemetryActor`, `StorageActor`, `WifiBootstrapActor`, `NetActor`, `GpioActor`,
+//! `CompositorActor` (KlastWM), and `ShellActor`.
 
 #![no_std]
 #![no_main]

@@ -212,9 +212,17 @@ run-elf: run-elf-$(BOARD)
 
 disasm: disasm-$(BOARD)
 
+# Fails if the `std` crate appears anywhere in the normal dependency graph of
+# either bare-metal target (with build-std, core/alloc are compiled from
+# rust-src and do not appear as a `std` package).
 check-nostd:
-	$(CARGO_ENV) cargo tree -e normal -p $(RPI_ZERO_PKG) --target $(RPI_ZERO_TARGET) $(VENDOR_FLAGS)
-	$(CARGO_ENV) cargo tree -e normal -p $(RPI_ZERO2_PKG) --target $(RPI_ZERO2_TARGET) $(VENDOR_FLAGS)
+	@for spec in "$(RPI_ZERO_PKG) $(RPI_ZERO_TARGET)" "$(RPI_ZERO2_PKG) $(RPI_ZERO2_TARGET)"; do \
+		set -- $$spec; \
+		if $(CARGO_ENV) cargo tree -e normal -p $$1 --target $$2 $(VENDOR_FLAGS) -i std >/dev/null 2>&1; then \
+			echo "FAIL: std leaked into the $$1 ($$2) dependency graph"; exit 1; \
+		fi; \
+		echo "OK: $$1 ($$2) normal dependency graph contains no std crate (100% no_std)"; \
+	done
 
 clean:
 	cargo clean

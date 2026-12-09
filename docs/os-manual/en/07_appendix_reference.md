@@ -21,7 +21,7 @@
 | `run [--bg] <file.ks> [&]` | spawns `script` | Executes KlastScript `.ks` program (`--bg` / `&` runs in background). |
 | `repl` | spawns `script` | Interactive KlastScript REPL (`ks> ` / `..> `; `exit` to leave). |
 | `kill <actor_id>` | `Scheduler` | Sends urgent `TerminateActor` to non-core actor (`7`, `#7`, `actor#7`). |
-| `ps` *(or `actors`)* | `telemetry` | Displays actor table (ID, name, lifecycle state, messages, inbox, heap bytes). |
+| `ps` *(or `actors`)* | `telemetry` | Displays actor table (ID, name, STATE, messages, inbox, heap bytes). STATE is derived: `RUN` = the shell itself, `READY` = lifecycle `Ready` with queued messages, `WAIT` = `Ready` and idle, `FW_WT` / `NO_FW` / `INIT` = lifecycle `WaitingForFirmware` / `Failed` / `Uninitialized`. |
 | `top` | `telemetry`+`wm`+`net` | Live 2 Hz full-screen system, memory, window & actor dashboard (`q` quits). |
 | `klastfetch` *(or `neofetch`)* | `telemetry` | Displays `96×96` Mochi badge, architecture, WM, actor count, and heap usage. |
 | `mem` / `uptime` | `telemetry` | Prints `FreeListAllocator` heap stats (`16 MiB`) or `1 MHz` monotonic uptime. |
@@ -45,7 +45,7 @@
 | **Shell / Script** | `Ctrl+C` (`0x03`) | Interrupt foreground `.ks` script / TUI dialog (`ScriptInterrupt`) or exit `top`. |
 | **Shell** | `Ctrl+U` / `Ctrl+L` | Clear current input line (`Ctrl+U`) / clear terminal viewport (`Ctrl+L`). |
 | **`KlastEdit` (Any)** | `Ctrl+S` / `Ctrl+R` | Save buffer to FAT32 / Reload buffer from FAT32. |
-| **`KlastEdit` (Any)** | `Ctrl+E` / `Ctrl+Q` | Execute Acme verb (`wc`, `sort`, `trim`, `upper`, `lower`, `toggle`) / Close window. |
+| **`KlastEdit` (Any)** | `Ctrl+E` / `Ctrl+Q` | Execute Acme verb (`wc`, `sort`, `trim`, `upper`, `lower`) / Close window. |
 | **`KlastEdit` (Normal)** | `i` `a` `o` `O` / `Esc` | Enter `INSERT` mode / Return to `NORMAL` mode. |
 | **`KlastEdit` (Normal)** | `h j k l` `0 $` `gg G` `x` `dd` | Cursor navigation, line start/end, file top/bottom, delete char, delete line. |
 | **`KlastEdit` (Normal)** | `Tab` / `:w` `:wq` `:q!` `:e!` | Focus top Acme `[ Save \| Reload \| Exec \| Close ]` bar / Colon file commands. |

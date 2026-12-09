@@ -143,6 +143,7 @@ pub struct CompositorActor<F: FramebufferDevice> {
     windows: Vec<ManagedWindow>,
     next_window_id: u32,
     focused_window: Option<WindowId>,
+    shell_actor: Option<ActorId>,
     boot_ticks: u64,
     latest_ticks: u64,
     clock_hz: u64,
@@ -167,6 +168,7 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             windows: Vec::with_capacity(8),
             next_window_id: 1,
             focused_window: None,
+            shell_actor: None,
             boot_ticks: 0,
             latest_ticks: 0,
             clock_hz: 1_000_000,
@@ -692,8 +694,8 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                 let Some(idx) = self.windows.iter().position(|w| w.id == target_id) else {
                     return format!("wm: window {target_id} not found");
                 };
-                if target_id == WindowId(1) {
-                    return String::from("wm: refusing to close primary shell window #1");
+                if self.shell_actor == Some(self.windows[idx].owner) {
+                    return String::from("wm: refusing to close the primary shell window");
                 }
                 let removed = self.windows.remove(idx);
                 let _ = ctx.send(
@@ -768,6 +770,7 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 self.boot_ticks = ctx.now_ticks();
                 self.latest_ticks = self.boot_ticks;
                 self.clock_hz = ctx.clock_hz().max(1);
+                self.shell_actor = ctx.lookup_actor("shell");
                 self.dirty = true;
                 // Immediately present Frame 0 showing the 256x256 Mochi boot splash screen!
                 self.render_and_present();
@@ -797,6 +800,9 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
 
                 if take_focus {
                     self.focused_window = Some(id);
+                }
+                if self.shell_actor.is_none() && ctx.lookup_actor("shell") == Some(owner) {
+                    self.shell_actor = Some(owner);
                 }
                 self.recompute_layout(Some(id), ctx);
 

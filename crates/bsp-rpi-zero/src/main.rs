@@ -5,7 +5,8 @@
 //!
 //! Brings up the BCM2835 UART console, 1 MHz System Timer, 16 MiB coalescing free-list
 //! kernel heap, VideoCore IV double-buffered linear framebuffer, and cooperative actor
-//! scheduler running `TelemetryActor`, `DisplayActor`, and `ShellActor`.
+//! scheduler running `TelemetryActor`, `StorageActor`, `WifiBootstrapActor`, `NetActor`,
+//! `GpioActor`, `CompositorActor` (KlastWM), and `ShellActor`.
 
 #![no_std]
 #![no_main]
