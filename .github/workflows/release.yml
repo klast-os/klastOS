@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds the print-ready 5x8 PDF manuals (EN/RO, both volumes + covers) and
+# publishes them as assets of a GitHub Release whenever a `v*` tag is pushed.
+# The dist/ folder is git-ignored; PDFs live only in releases.
+
+name: Release print PDFs
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Typst
+        uses: taiki-e/install-action@v2
+        with:
+          tool: typst
+
+      - name: Install sans-serif fonts (Romanian diacritics)
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu fonts-liberation
+
+      - name: Build print PDFs (OS manual + KlastScript manual, EN/RO)
+        run: bash tools/build_manual_pdf.sh --all
+
+      - name: List built artifacts
+        run: ls -lh dist/print/*.pdf
+
+      - name: Create release and upload PDF assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/print/*.pdf
+          generate_release_notes: true
