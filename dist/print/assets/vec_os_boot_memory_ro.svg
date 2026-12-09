@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 210" width="500" height="210">
+  <rect x="1" y="1" width="498" height="208" rx="6" fill="#FFFFFF" stroke="#1A1A1A" stroke-width="1.3"/>
+  <text x="250" y="21" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="10.2" text-anchor="middle" fill="#111">Harta Memoriei Fizice și Secvența de Boot (BCM2835 ARMv6 vs. BCM2837 AArch64)</text>
+
+  <!-- Memory Map Strip -->
+  <rect x="20" y="38" width="68" height="62" fill="#F7F7F7" stroke="#333" stroke-width="1.1"/>
+  <text x="54" y="61" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="8" text-anchor="middle" fill="#333">0x0000_0000</text>
+  <text x="54" y="76" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="8" text-anchor="middle" fill="#555">ATAGs / DTB</text>
+
+  <rect x="88" y="38" width="96" height="62" fill="#E6E6E6" stroke="#111" stroke-width="1.4"/>
+  <text x="136" y="56" font-family="DejaVu Sans Mono, Menlo, monospace" font-weight="bold" font-size="8.2" text-anchor="middle" fill="#000">.text / .rodata</text>
+  <text x="136" y="70" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">0x8000 / 0x80000</text>
+  <text x="136" y="84" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="7.8" text-anchor="middle" fill="#333">~800 KiB Kernel</text>
+
+  <rect x="184" y="38" width="74" height="62" fill="#F2F2F2" stroke="#222" stroke-width="1.2"/>
+  <text x="221" y="58" font-family="DejaVu Sans Mono, Menlo, monospace" font-weight="bold" font-size="8.2" text-anchor="middle" fill="#000">.bss + .stack</text>
+  <text x="221" y="74" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.8" text-anchor="middle" fill="#333">128 KiB SP</text>
+
+  <rect x="258" y="38" width="114" height="62" fill="#1F1F1F" stroke="#111" stroke-width="1.4"/>
+  <text x="315" y="58" font-family="DejaVu Sans Mono, Menlo, monospace" font-weight="bold" font-size="8.5" text-anchor="middle" fill="#FFF">KERNEL_HEAP</text>
+  <text x="315" y="73" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="8" text-anchor="middle" fill="#DDD">16 MiB FreeList</text>
+  <text x="315" y="87" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="7.5" text-anchor="middle" fill="#CCC">Coalescing Alloc</text>
+
+  <rect x="372" y="38" width="108" height="62" fill="#EDEDED" stroke="#111" stroke-width="1.4"/>
+  <text x="426" y="55" font-family="DejaVu Sans Mono, Menlo, monospace" font-weight="bold" font-size="8.2" text-anchor="middle" fill="#000">VC4 + MMIO</text>
+  <text x="426" y="70" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.5" text-anchor="middle" fill="#222">0x2000_0000 (Pi0)</text>
+  <text x="426" y="83" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.5" text-anchor="middle" fill="#222">0x3F00_0000 (Pi3)</text>
+
+  <!-- Boot Pipeline Chevron Boxes -->
+  <rect x="20" y="124" width="104" height="64" rx="4" fill="#F5F5F5" stroke="#222" stroke-width="1.2"/>
+  <text x="72" y="143" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.8" text-anchor="middle" fill="#000">1. GPU Firmware</text>
+  <text x="72" y="158" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">bootcode.bin</text>
+  <text x="72" y="171" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">start.elf + config</text>
+
+  <line x1="124" y1="156" x2="138" y2="156" stroke="#111" stroke-width="1.6"/>
+  <polygon points="141,156 134,152 134,160" fill="#111"/>
+
+  <rect x="142" y="124" width="108" height="64" rx="4" fill="#F5F5F5" stroke="#222" stroke-width="1.2"/>
+  <text x="196" y="143" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.8" text-anchor="middle" fill="#000">2. arch-*/boot.s</text>
+  <text x="196" y="158" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">EL3/EL2 -&gt; EL1h</text>
+  <text x="196" y="171" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">VFP/NEON + .bss</text>
+
+  <line x1="250" y1="156" x2="264" y2="156" stroke="#111" stroke-width="1.6"/>
+  <polygon points="267,156 260,152 260,160" fill="#111"/>
+
+  <rect x="268" y="124" width="102" height="64" rx="4" fill="#F5F5F5" stroke="#222" stroke-width="1.2"/>
+  <text x="319" y="143" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.8" text-anchor="middle" fill="#000">3. Mochi Splash</text>
+  <text x="319" y="158" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">1024x768x32 VC4</text>
+  <text x="319" y="171" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#333">EMMC + FAT32</text>
+
+  <line x1="370" y1="156" x2="384" y2="156" stroke="#111" stroke-width="1.6"/>
+  <polygon points="387,156 380,152 380,160" fill="#111"/>
+
+  <rect x="388" y="124" width="92" height="64" rx="4" fill="#EAEAEA" stroke="#111" stroke-width="1.5"/>
+  <text x="434" y="143" font-family="Helvetica Neue, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.8" text-anchor="middle" fill="#000">4. Actors #0..6</text>
+  <text x="434" y="158" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#222">KlastWM 40 FPS</text>
+  <text x="434" y="171" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="7.6" text-anchor="middle" fill="#222">klastos&gt; ready</text>
+</svg>

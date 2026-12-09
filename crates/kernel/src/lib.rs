@@ -5,8 +5,8 @@
 //!
 //! Architecture-agnostic `#![no_std]` + `alloc` core of KlastOS:
 //! - Address-sorted coalescing free-list heap allocator ([`allocator`])
-//! - Pure message-passing [`Actor`] model with zero POSIX/shared-memory legacy ([`actor`])
-//! - Cooperative single-core round-robin [`Scheduler`] ([`scheduler`])
+//! - Pure message-passing [`Actor`] model and window-compositor protocol ([`actor`])
+//! - Cooperative single-core round-robin [`Scheduler`] with dynamic spawning ([`scheduler`])
 
 #![no_std]
 #![deny(missing_docs)]
@@ -18,8 +18,11 @@ pub mod allocator;
 pub mod scheduler;
 
 pub use actor::{
-    Actor, ActorId, ActorSummary, Context, DirectoryEntry, Message, SendError, TelemetryQuery,
-    TelemetryReport,
+    Actor, ActorId, ActorLifecycleState, ActorSummary, Context, DirectoryEntry, DrawCommand,
+    DrawList, FirmwareBlobSummary, FirmwareStatusReport, GpioCmd, GpioEvent, HttpMethod,
+    HttpRequest, HttpResponse, Message, NetStatusReport, ScriptDialogRequest, ScriptDialogResponse,
+    SendError, StorageCmd, StorageEntry, StorageEvent, TelemetryQuery, TelemetryReport, WindowId,
+    WmAction, WmLayoutMode, WmWindowInfo,
 };
 pub use allocator::{FreeListAllocator, GlobalHeap, HeapStats, KERNEL_HEAP, heap_stats, init_heap};
-pub use scheduler::{DEFAULT_INBOX_CAPACITY, Scheduler};
+pub use scheduler::{DEFAULT_INBOX_CAPACITY, DEFAULT_TICK_INTERVAL_US, Scheduler};

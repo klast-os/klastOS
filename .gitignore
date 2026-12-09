@@ -4,4 +4,6 @@
 *.elf
 *.bin
 *.disasm
+/firmware
+__pycache__/
 .DS_Store

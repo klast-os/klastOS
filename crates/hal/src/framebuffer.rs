@@ -147,6 +147,14 @@ pub trait FramebufferDevice {
     /// Returns a mutable slice over the active draw buffer (the backbuffer when double-buffered).
     fn buffer_mut(&mut self) -> &mut [u8];
 
+    /// Returns a mutable `u32` pixel slice over the active 32-bpp draw buffer when supported.
+    ///
+    /// Drivers with 4-byte-aligned 32-bit scanout surfaces (`Xrgb8888` / `Xbgr8888`) can expose
+    /// direct zero-copy `&mut [u32]` access for software compositors such as `klastos-gfx`.
+    fn pixels_u32_mut(&mut self) -> Option<&mut [u32]> {
+        None
+    }
+
     /// Fills the entire active draw buffer with `color`.
     fn clear(&mut self, color: Color) {
         let info = self.info();

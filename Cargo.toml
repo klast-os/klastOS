@@ -5,8 +5,10 @@
 resolver = "2"
 members = [
     "crates/hal",
+    "crates/gfx",
     "crates/bcm283x",
     "crates/kernel",
+    "crates/klastscript",
     "crates/services",
     "crates/arch-arm",
     "crates/arch-aarch64",
@@ -18,18 +20,36 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
 authors = ["KlastOS Contributors"]
 
 [workspace.dependencies]
 klastos-hal = { path = "crates/hal" }
+klastos-gfx = { path = "crates/gfx" }
 klastos-bcm283x = { path = "crates/bcm283x" }
 klastos-kernel = { path = "crates/kernel" }
+klastos-klastscript = { path = "crates/klastscript" }
 klastos-services = { path = "crates/services" }
 klastos-arch-arm = { path = "crates/arch-arm" }
 klastos-arch-aarch64 = { path = "crates/arch-aarch64" }
+rand_core = { version = "0.6", default-features = false }
+embedded-io = { version = "0.6", default-features = false }
+embedded-tls = { version = "0.17", default-features = false, features = ["alloc"] }
+embedded-sdmmc = { version = "0.8", default-features = false }
+smoltcp = { version = "0.12", default-features = false, features = [
+    "alloc",
+    "medium-ethernet",
+    "proto-ipv4",
+    "proto-dhcpv4",
+    "proto-dns",
+    "socket-icmp",
+    "socket-udp",
+    "socket-tcp",
+    "socket-dhcpv4",
+    "socket-dns",
+] }
 
 [profile.dev]
 panic = "abort"

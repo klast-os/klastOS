@@ -57,11 +57,11 @@ SECTIONS
         __bss_end = .;
     } :data
 
-    /* 64 KiB 16-byte-aligned Supervisor stack (AAPCS hard-float compliant) */
+    /* 128 KiB 16-byte-aligned Supervisor stack (AAPCS hard-float + TLS 1.3 headroom) */
     .stack (NOLOAD) : ALIGN(16)
     {
         __stack_bottom = .;
-        . += 64K;
+        . += 128K;
         . = ALIGN(16);
         __stack_top = .;
     } :data

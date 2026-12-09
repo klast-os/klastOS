@@ -171,6 +171,7 @@ impl<const PERIPHERAL_BASE: usize> UartDevice for Pl011Uart<PERIPHERAL_BASE> {
 /// BCM283x Auxiliary Mini-UART (`UART1` @ `PERIPHERAL_BASE + 0x0021_5000`) serial driver.
 pub struct MiniUart<const PERIPHERAL_BASE: usize> {
     initialized: bool,
+    mux_gpio14_15: bool,
 }
 
 impl<const PERIPHERAL_BASE: usize> Default for MiniUart<PERIPHERAL_BASE> {
@@ -180,9 +181,21 @@ impl<const PERIPHERAL_BASE: usize> Default for MiniUart<PERIPHERAL_BASE> {
 }
 
 impl<const PERIPHERAL_BASE: usize> MiniUart<PERIPHERAL_BASE> {
-    /// Constructs an uninitialized [`MiniUart`] handle.
+    /// Constructs an uninitialized [`MiniUart`] handle that routes GPIO 14/15 to `ALT5`.
     pub const fn new() -> Self {
-        Self { initialized: false }
+        Self {
+            initialized: false,
+            mux_gpio14_15: true,
+        }
+    }
+
+    /// Constructs a secondary [`MiniUart`] transport handle (e.g., for SLIP networking over
+    /// QEMU's second `-serial` port) that leaves GPIO 14/15 assigned to `Pl011Uart` (`UART0`).
+    pub const fn new_transport() -> Self {
+        Self {
+            initialized: false,
+            mux_gpio14_15: false,
+        }
     }
 }
 
@@ -201,8 +214,10 @@ impl<const PERIPHERAL_BASE: usize> UartDevice for MiniUart<PERIPHERAL_BASE> {
             mmio_write(PERIPHERAL_BASE + AUX_MU_BAUD_OFFSET, 270);
         }
 
-        // Route GPIO 14/15 to ALT5 (`0b010` = TXD1/RXD1).
-        configure_gpio14_15::<PERIPHERAL_BASE>(0b010);
+        if self.mux_gpio14_15 {
+            // Route GPIO 14/15 to ALT5 (`0b010` = TXD1/RXD1).
+            configure_gpio14_15::<PERIPHERAL_BASE>(0b010);
+        }
 
         peripheral_barrier();
         // SAFETY: Enabling Mini-UART receiver and transmitter.

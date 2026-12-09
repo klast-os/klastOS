@@ -1,11 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 KlastOS Contributors
 
-//! Core actor primitives: identifiers, typed messages, isolated execution context, and [`Actor`] trait.
+//! Core actor primitives: identifiers, typed messages, window compositor protocol,
+//! isolated execution context, and [`Actor`] trait.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
+
+use klastos_gfx::Rect;
+use klastos_hal::{GpioPinSnapshot, PinLevel, PinMode};
 
 use crate::allocator::HeapStats;
 
@@ -17,6 +22,201 @@ impl fmt::Display for ActorId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "actor#{}", self.0)
     }
+}
+
+/// Unique opaque identifier of a client window managed by `CompositorActor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct WindowId(pub u32);
+
+impl fmt::Display for WindowId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "#{}", self.0)
+    }
+}
+
+/// Workspace window arrangement mode in `CompositorActor` (`KlastWM` style).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WmLayoutMode {
+    /// Master-Stack tiling: primary master pane on the left, remaining windows stacked vertically on the right.
+    Tiling,
+    /// Full-screen focused window occupying the entire workspace area below the status bar.
+    Monocle,
+}
+
+impl fmt::Display for WmLayoutMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tiling => f.write_str("tiling"),
+            Self::Monocle => f.write_str("monocle"),
+        }
+    }
+}
+
+/// High-level 2D drawing command executed within a window's clipped client viewport.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DrawCommand {
+    /// Fills the entire window client viewport with `color` (`0x00RRGGBB`).
+    Clear {
+        /// Fill color (`0x00RRGGBB`).
+        color: u32,
+    },
+    /// Fills window-local `rect` with `color` (`0x00RRGGBB`).
+    FillRect {
+        /// Window-local rectangle bounds.
+        rect: Rect,
+        /// Fill color (`0x00RRGGBB`).
+        color: u32,
+    },
+    /// Renders UTF-8 text at window-local `(x, y)` using the built-in 8x16 monospace font.
+    DrawText {
+        /// Window-local X coordinate in pixels.
+        x: u32,
+        /// Window-local Y coordinate in pixels.
+        y: u32,
+        /// UTF-8 string (ASCII + box-drawing/block characters).
+        text: String,
+        /// Foreground glyph color (`0x00RRGGBB`).
+        fg: u32,
+        /// Optional opaque background cell color (`None` = transparent background).
+        bg: Option<u32>,
+    },
+    /// Draws a 1-pixel border along the perimeter of window-local `rect`.
+    DrawBorder {
+        /// Window-local rectangle bounds.
+        rect: Rect,
+        /// Border stroke color (`0x00RRGGBB`).
+        color: u32,
+    },
+    /// Alpha-blends the compile-time `96x96` Mochi mascot badge (`klastos_logo_96.alpha`)
+    /// at window-local `(x, y)` tinted with `fg` (`0x00RRGGBB`).
+    DrawLogo96 {
+        /// Window-local X coordinate in pixels.
+        x: u32,
+        /// Window-local Y coordinate in pixels.
+        y: u32,
+        /// Foreground tint color (`0x00RRGGBB`).
+        fg: u32,
+    },
+    /// Rasterizes a 1-pixel line segment from window-local `(x0, y0)` to `(x1, y1)` via Bresenham.
+    DrawLine {
+        /// Start X coordinate in window-local pixels.
+        x0: i32,
+        /// Start Y coordinate in window-local pixels.
+        y0: i32,
+        /// End X coordinate in window-local pixels.
+        x1: i32,
+        /// End Y coordinate in window-local pixels.
+        y1: i32,
+        /// Stroke color (`0x00RRGGBB`).
+        color: u32,
+    },
+    /// Rasterizes a 1-pixel circle centered at window-local `(cx, cy)` via midpoint circle.
+    DrawCircle {
+        /// Center X coordinate in window-local pixels.
+        cx: i32,
+        /// Center Y coordinate in window-local pixels.
+        cy: i32,
+        /// Circle radius in pixels.
+        radius: i32,
+        /// Stroke color (`0x00RRGGBB`).
+        color: u32,
+    },
+}
+
+/// Retained display list of high-level drawing commands submitted by a client actor to `CompositorActor`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DrawList {
+    /// Ordered sequence of commands replayed inside the window's clipped content rect.
+    pub commands: Vec<DrawCommand>,
+}
+
+impl DrawList {
+    /// Creates an empty [`DrawList`].
+    pub const fn new() -> Self {
+        Self {
+            commands: Vec::new(),
+        }
+    }
+
+    /// Creates an empty [`DrawList`] pre-allocated for `capacity` commands.
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self {
+            commands: Vec::with_capacity(capacity),
+        }
+    }
+
+    /// Appends [`DrawCommand::Clear`].
+    pub fn clear(&mut self, color: u32) {
+        self.commands.push(DrawCommand::Clear { color });
+    }
+
+    /// Appends [`DrawCommand::FillRect`].
+    pub fn fill_rect(&mut self, rect: Rect, color: u32) {
+        self.commands.push(DrawCommand::FillRect { rect, color });
+    }
+
+    /// Appends [`DrawCommand::DrawText`].
+    pub fn draw_text(
+        &mut self,
+        x: u32,
+        y: u32,
+        text: impl Into<String>,
+        fg: u32,
+        bg: Option<u32>,
+    ) {
+        self.commands.push(DrawCommand::DrawText {
+            x,
+            y,
+            text: text.into(),
+            fg,
+            bg,
+        });
+    }
+
+    /// Appends [`DrawCommand::DrawBorder`].
+    pub fn draw_border(&mut self, rect: Rect, color: u32) {
+        self.commands.push(DrawCommand::DrawBorder { rect, color });
+    }
+
+    /// Appends [`DrawCommand::DrawLogo96`] (`96x96` Mochi mascot badge).
+    pub fn draw_logo_96(&mut self, x: u32, y: u32, fg: u32) {
+        self.commands.push(DrawCommand::DrawLogo96 { x, y, fg });
+    }
+
+    /// Appends [`DrawCommand::DrawLine`].
+    pub fn draw_line(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, color: u32) {
+        self.commands
+            .push(DrawCommand::DrawLine { x0, y0, x1, y1, color });
+    }
+
+    /// Appends [`DrawCommand::DrawCircle`].
+    pub fn draw_circle(&mut self, cx: i32, cy: i32, radius: i32, color: u32) {
+        self.commands.push(DrawCommand::DrawCircle {
+            cx,
+            cy,
+            radius,
+            color,
+        });
+    }
+}
+
+/// Administrative window-manager control action sent to `CompositorActor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WmAction {
+    /// Switches workspace arrangement to a specific [`WmLayoutMode`].
+    SetLayout(WmLayoutMode),
+    /// Toggles between [`WmLayoutMode::Tiling`] and [`WmLayoutMode::Monocle`].
+    ToggleLayout,
+    /// Focuses the window identified by [`WindowId`].
+    FocusWindow(WindowId),
+    /// Cycles focus to the next managed window.
+    CycleFocus,
+    /// Closes the window identified by [`WindowId`] and notifies its owner actor.
+    CloseWindow(WindowId),
+    /// Queries a human-readable table of open windows and active layout state.
+    ListWindows,
+    /// Displays the native full-screen Mochi `256x256` boot splash overlay briefly.
+    ShowBootSplash,
 }
 
 /// Error returned when an actor attempts to enqueue a message to another actor.
@@ -50,19 +250,421 @@ pub enum TelemetryQuery {
     Uptime,
 }
 
-/// Value-type snapshot of a single actor's scheduling and message statistics.
+/// Boot-time and dependency-sequencing lifecycle state of a KlastOS [`Actor`].
+///
+/// Hardware driver actors (such as `WifiBootstrapActor` and upcoming Milestone 7 `WifiActor`)
+/// begin in [`Self::Uninitialized`], transition to [`Self::WaitingForFirmware`] while
+/// streaming binary blobs from `StorageActor` via [`StorageCmd::ReadBlob`], and become
+/// [`Self::Ready`] once all required firmware/NVRAM bytes arrive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorLifecycleState {
+    /// Newly constructed actor awaiting initial bootstrap or hardware probe.
+    Uninitialized,
+    /// Asynchronously receiving chunked firmware/NVRAM blobs from `StorageActor`.
+    WaitingForFirmware,
+    /// Fully initialized and operational.
+    Ready,
+    /// Degraded or waiting for user firmware provisioning (`make fetch-firmware`).
+    Failed,
+}
+
+impl fmt::Display for ActorLifecycleState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uninitialized => f.write_str("UNINIT"),
+            Self::WaitingForFirmware => f.write_str("FW_WAIT"),
+            Self::Ready => f.write_str("READY"),
+            Self::Failed => f.write_str("NO_FW"),
+        }
+    }
+}
+
+/// Value-type snapshot of a single actor's scheduling, lifecycle, message, and heap statistics.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActorSummary {
     /// Unique actor identifier.
     pub id: ActorId,
-    /// Registered symbolic name (e.g. `"telemetry"`, `"shell"`).
+    /// Registered symbolic name (e.g. `"telemetry"`, `"compositor"`, `"net"`, `"storage"`, `"shell"`).
     pub name: &'static str,
+    /// Explicit boot/dependency lifecycle state reported by [`Actor::lifecycle_state`].
+    pub lifecycle: ActorLifecycleState,
     /// Number of unread messages currently waiting in this actor's inbox.
     pub queued_messages: usize,
     /// Total messages handled by this actor since spawn.
     pub processed_messages: u64,
     /// Total messages sent by this actor to peers since spawn.
     pub sent_messages: u64,
+    /// Live heap bytes attributed to this actor (constructor + dynamic turn allocations).
+    pub heap_bytes: usize,
+}
+
+/// Metadata summary of a managed window returned by `CompositorActor` for live `top` inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WmWindowInfo {
+    /// Window identifier.
+    pub id: WindowId,
+    /// Owning client [`ActorId`].
+    pub owner: ActorId,
+    /// Window title string.
+    pub title: String,
+    /// Client content viewport width in pixels.
+    pub width: u32,
+    /// Client content viewport height in pixels.
+    pub height: u32,
+    /// `true` if currently focused.
+    pub focused: bool,
+    /// `true` if currently visible on screen.
+    pub visible: bool,
+}
+
+/// Snapshot of `NetActor` IPv4 configuration, entropy source, epoch clock, and packet counters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetStatusReport {
+    /// Physical/virtual link carrier status.
+    pub link_up: bool,
+    /// Active transport description (e.g. `"SLIP-UART1 (Host Bridge)"`).
+    pub transport: &'static str,
+    /// Active entropy backend feeding TLS 1.3 (`"BCM283x Hardware TRNG"` or fallback).
+    pub rng_backend: &'static str,
+    /// Station Ethernet MAC address.
+    pub mac: [u8; 6],
+    /// Assigned IPv4 address and CIDR prefix length (`([a, b, c, d], prefix_len)`).
+    pub ipv4_cidr: Option<([u8; 4], u8)>,
+    /// Default IPv4 gateway address.
+    pub gateway_ipv4: Option<[u8; 4]>,
+    /// Configured DNS resolver IPv4 addresses.
+    pub dns_servers: Vec<[u8; 4]>,
+    /// Total Ethernet/SLIP frames transmitted.
+    pub tx_packets: u64,
+    /// Total Ethernet/SLIP frames received.
+    pub rx_packets: u64,
+    /// Total Layer-2 bytes transmitted.
+    pub tx_bytes: u64,
+    /// Total Layer-2 bytes received.
+    pub rx_bytes: u64,
+    /// Current Unix epoch timestamp (seconds since `1970-01-01T00:00:00Z`) for X.509 validation.
+    pub epoch_secs: u64,
+    /// Origin of the current epoch synchronization (`"SNTPv4"`, `"manual (settime)"`, etc.).
+    pub epoch_source: &'static str,
+}
+
+/// HTTP request method supported by `NetActor` and [`HttpClient`](../../klastos_services/http/trait.HttpClient.html).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HttpMethod {
+    /// HTTP `GET`.
+    Get,
+    /// HTTP `HEAD`.
+    Head,
+}
+
+impl fmt::Display for HttpMethod {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Get => f.write_str("GET"),
+            Self::Head => f.write_str("HEAD"),
+        }
+    }
+}
+
+/// Typed HTTP/1.1 request message payload sent by `ShellActor` or future `KlastBrowserActor` to `NetActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpRequest {
+    /// HTTP method (`GET` / `HEAD`).
+    pub method: HttpMethod,
+    /// Target `http://` or `https://` URL.
+    pub url: String,
+    /// Optional additional request headers `(name, value)`.
+    pub headers: Vec<(String, String)>,
+}
+
+impl HttpRequest {
+    /// Constructs a `GET` [`HttpRequest`] for `url`.
+    pub fn get(url: impl Into<String>) -> Self {
+        Self {
+            method: HttpMethod::Get,
+            url: url.into(),
+            headers: Vec::new(),
+        }
+    }
+}
+
+/// Owned HTTP/1.1 response message payload returned asynchronously by `NetActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpResponse {
+    /// Effective URL fetched.
+    pub url: String,
+    /// Resolved remote IPv4 address.
+    pub remote_ipv4: [u8; 4],
+    /// Remote TCP port (`80`, `443`, or custom).
+    pub remote_port: u16,
+    /// `true` if fetched over encrypted TLS 1.3 (`embedded-tls`), `false` for plain TCP.
+    pub used_tls13: bool,
+    /// Numeric HTTP status code (e.g., `200`, `404`).
+    pub status_code: u16,
+    /// Reason phrase from the HTTP status line (e.g., `"OK"`).
+    pub reason: String,
+    /// Parsed HTTP response headers `(name, value)`.
+    pub headers: Vec<(String, String)>,
+    /// Decoded HTTP response body bytes.
+    pub body: Vec<u8>,
+}
+
+/// Metadata for a single file or subdirectory entry returned by `StorageActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StorageEntry {
+    /// Display filename (VFAT Long File Name when present, otherwise lowercase 8.3 name).
+    pub name: String,
+    /// Underlying MS-DOS 8.3 short filename stored in the FAT directory entry.
+    pub short_name: String,
+    /// `true` if this entry is a directory, `false` for a regular file.
+    pub is_dir: bool,
+    /// `true` if the FAT Read-Only attribute bit is set.
+    pub read_only: bool,
+    /// File size in bytes (`0` for directories).
+    pub size_bytes: u32,
+    /// Human-readable modification timestamp (`YYYY-MM-DD HH:MM`).
+    pub modified: String,
+}
+
+/// Typed filesystem command sent to `StorageActor` (`"storage"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageCmd {
+    /// Lists files and subdirectories at `path` (`"/"` or `""` for the root directory).
+    ListDir {
+        /// Target directory path.
+        path: String,
+    },
+    /// Reads the complete byte contents of the file at `path`.
+    ReadFile {
+        /// Source file path.
+        path: String,
+    },
+    /// Creates, overwrites (`append = false`), or appends (`append = true`) `data` to `path`.
+    WriteFile {
+        /// Target file path.
+        path: String,
+        /// Bytes to write or append.
+        data: Vec<u8>,
+        /// `true` to append at EOF, `false` to create or truncate.
+        append: bool,
+    },
+    /// Deletes the file at `path`.
+    Delete {
+        /// File path to remove.
+        path: String,
+    },
+    /// Copies the file at `src` to `dst`.
+    Copy {
+        /// Source file path.
+        src: String,
+        /// Destination file path.
+        dst: String,
+    },
+    /// Moves/renames the file at `src` to `dst`.
+    Move {
+        /// Source file path.
+        src: String,
+        /// Destination file path.
+        dst: String,
+    },
+    /// Creates a new directory at `path`.
+    MakeDir {
+        /// Directory path to create.
+        path: String,
+    },
+    /// Cooperatively streams a binary firmware or NVRAM blob (up to 512 KiB, e.g. under
+    /// `"/firmware/"`) to `reply_to` in non-blocking [`StorageEvent::BlobChunk`] messages,
+    /// yielding between SD block reads so real-time UART and compositor actors stay responsive.
+    ReadBlob {
+        /// Static firmware file path on the FAT32 volume (e.g. `"/firmware/brcmfmac43430-sdio.bin"`).
+        path: &'static str,
+        /// Target hardware driver actor receiving [`StorageEvent::BlobChunk`] messages.
+        reply_to: ActorId,
+    },
+}
+
+/// Typed filesystem response returned asynchronously by `StorageActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StorageEvent {
+    /// Directory entries returned for [`StorageCmd::ListDir`].
+    DirListing {
+        /// Canonicalized directory path.
+        path: String,
+        /// Files and subdirectories inside `path`.
+        entries: Vec<StorageEntry>,
+        /// Total capacity of the underlying block device in bytes.
+        capacity_bytes: u64,
+    },
+    /// Raw file payload returned for [`StorageCmd::ReadFile`].
+    FileData {
+        /// Canonicalized file path.
+        path: String,
+        /// File bytes read from FAT32.
+        data: Vec<u8>,
+    },
+    /// Single cooperative binary chunk streamed by `StorageActor` for [`StorageCmd::ReadBlob`].
+    BlobChunk {
+        /// Static firmware path requested in [`StorageCmd::ReadBlob`].
+        path: &'static str,
+        /// Byte offset of `data` within the complete blob (`0..total_bytes`).
+        offset: u32,
+        /// Total byte length of the complete blob on the FAT32 volume.
+        total_bytes: u32,
+        /// Raw chunk bytes read during this cooperative scheduler turn.
+        data: Vec<u8>,
+        /// `true` when this chunk completes the blob transfer (`offset + data.len() == total_bytes`).
+        is_last: bool,
+    },
+    /// Error reported for a [`StorageCmd::ReadBlob`] request (e.g. missing firmware file).
+    BlobError {
+        /// Static firmware path requested in [`StorageCmd::ReadBlob`].
+        path: &'static str,
+        /// Human-readable diagnostic error message.
+        message: String,
+    },
+    /// Successful completion of a mutating [`StorageCmd`] (`WriteFile`, `Delete`, `Copy`, `Move`, `MakeDir`).
+    Ok {
+        /// Human-readable confirmation summary.
+        message: String,
+    },
+    /// Filesystem or SD/EMMC hardware error.
+    Error {
+        /// Human-readable diagnostic error message.
+        message: String,
+    },
+}
+
+/// Typed GPIO operation dispatched to `GpioActor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GpioCmd {
+    /// Configures user-allowed `pin` as [`PinMode::Input`] or [`PinMode::Output`].
+    SetMode {
+        /// Broadcom (BCM) GPIO number (`0..=53`).
+        pin: u8,
+        /// Target pin direction.
+        mode: PinMode,
+    },
+    /// Drives user-allowed `pin` to [`PinLevel::Low`] (`0`) or [`PinLevel::High`] (`1`).
+    Write {
+        /// Broadcom (BCM) GPIO number (`0..=53`).
+        pin: u8,
+        /// Target digital logic level.
+        level: PinLevel,
+    },
+    /// Samples the digital [`PinLevel`] on user-allowed `pin`.
+    Read {
+        /// Broadcom (BCM) GPIO number (`0..=53`).
+        pin: u8,
+    },
+    /// Enables or disables QEMU/console live GPIO transition trace logging.
+    SetTrace {
+        /// `true` to log pin mode/level changes to the console, `false` for silent operation.
+        enabled: bool,
+    },
+    /// Queries a snapshot of all user-allowed 40-pin header GPIOs and trace state.
+    QueryStatus,
+}
+
+/// Typed GPIO outcome returned by `GpioActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GpioEvent {
+    /// Successful pin configuration, write, read, or trace update.
+    Ok {
+        /// Target BCM GPIO number (`0` for global trace updates).
+        pin: u8,
+        /// Sampled or driven [`PinLevel`] when applicable.
+        level: Option<PinLevel>,
+        /// Human-readable confirmation summary.
+        message: String,
+    },
+    /// Safety allowlist rejection or hardware configuration error.
+    Error {
+        /// Requested BCM GPIO number.
+        pin: u8,
+        /// Educational diagnostic explanation (e.g., why UART/SPI/SD pins are protected).
+        message: String,
+    },
+    /// Snapshot of all user-accessible 40-pin header GPIOs.
+    StatusReport {
+        /// Whether live QEMU/UART pin trace logging is currently enabled.
+        trace_enabled: bool,
+        /// State of every user-allowed BCM GPIO pin.
+        pins: Vec<GpioPinSnapshot>,
+        /// Static allowlist of user-accessible BCM header pins.
+        allowed_pins: &'static [u8],
+    },
+}
+
+/// Interactive TUI dialog box descriptor requested by a `ScriptActor` (`dialog_msg`,
+/// `dialog_ask`, or `dialog_choice`) and rendered inside `ShellActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptDialogRequest {
+    /// Framed message box with word-wrapped body and `[ OK ]` confirmation button.
+    Msg {
+        /// Dialog header title.
+        title: String,
+        /// Body text (word-wrapped automatically).
+        message: String,
+    },
+    /// Framed text-entry prompt returning the user's entered string on `Enter`.
+    Ask {
+        /// Dialog header title.
+        title: String,
+        /// Question text shown above the input field.
+        question: String,
+    },
+    /// Framed arrow/number-selectable option menu returning the 0-based chosen index.
+    Choice {
+        /// Dialog header title.
+        title: String,
+        /// Question text shown above the menu list.
+        question: String,
+        /// Non-empty option labels.
+        options: Vec<String>,
+    },
+}
+
+/// User response emitted by `ShellActor` when an interactive [`ScriptDialogRequest`] completes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScriptDialogResponse {
+    /// User acknowledged [`ScriptDialogRequest::Msg`] via `Enter` or `Space`.
+    Ack,
+    /// User submitted text in [`ScriptDialogRequest::Ask`].
+    Text(String),
+    /// User confirmed 0-based option index in [`ScriptDialogRequest::Choice`].
+    Selected(usize),
+}
+
+/// Verification summary for a single loaded binary firmware or NVRAM blob.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirmwareBlobSummary {
+    /// FAT32 path under `/firmware/`.
+    pub path: &'static str,
+    /// Total assembled blob size in bytes.
+    pub size_bytes: usize,
+    /// Number of cooperative [`StorageEvent::BlobChunk`] messages received.
+    pub chunks_received: u32,
+    /// IEEE 802.3 CRC-32 checksum verified across the assembled bytes.
+    pub crc32: u32,
+}
+
+/// Boot-time firmware dependency status snapshot reported by `WifiBootstrapActor`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FirmwareStatusReport {
+    /// Target Wi-Fi chipset profile (`"CYW43430 (Pi Zero W)"` or `"CYW43436 (Pi Zero 2 W)"`).
+    pub chip_name: &'static str,
+    /// Current actor lifecycle state (`Uninitialized`, `WaitingForFirmware`, `Ready`, `Failed`).
+    pub lifecycle: ActorLifecycleState,
+    /// Path currently streaming when `lifecycle == WaitingForFirmware`.
+    pub active_path: Option<&'static str>,
+    /// In-flight `(received_bytes, total_bytes)` progress when streaming.
+    pub inflight_progress: Option<(u32, u32)>,
+    /// Elapsed wall-clock load time in microseconds across cooperative chunks.
+    pub load_elapsed_us: u64,
+    /// Completed and checksummed firmware/NVRAM blobs.
+    pub loaded_blobs: Vec<FirmwareBlobSummary>,
+    /// Diagnostic error description if firmware loading failed.
+    pub error: Option<String>,
 }
 
 /// Complete value-type telemetry report passed by message from `TelemetryActor` to requesters.
@@ -143,7 +745,7 @@ pub enum Message {
         report: TelemetryReport,
     },
 
-    /// Authoritative kernel scheduler and heap snapshot delivered to `TelemetryActor`.
+    /// Authoritative kernel scheduler and heap snapshot delivered by the scheduler.
     KernelStatsSnapshot {
         /// Raw monotonic clock ticks since boot.
         uptime_ticks: u64,
@@ -158,6 +760,464 @@ pub enum Message {
         /// Per-actor scheduling and message metrics.
         actors: Vec<ActorSummary>,
     },
+
+    /// Requests allocation of a new managed window in `CompositorActor`.
+    CreateWindow {
+        /// Client actor that owns the new window.
+        owner: ActorId,
+        /// Human-readable window title displayed in the window header and top bar.
+        title: String,
+        /// `true` if this window accepts keyboard focus (`Message::SerialRx`),
+        /// `false` for passive monitor widgets (e.g., `DemoMonitorActor`).
+        accepts_input: bool,
+    },
+
+    /// Updates the title string of an existing managed window in `CompositorActor`.
+    SetWindowTitle {
+        /// Target [`WindowId`].
+        window_id: WindowId,
+        /// Updated human-readable window title.
+        title: String,
+    },
+
+    /// Confirms window creation and delivers initial client content viewport dimensions.
+    WindowCreated {
+        /// Newly assigned [`WindowId`].
+        window_id: WindowId,
+        /// Usable client viewport width in pixels.
+        content_width: u32,
+        /// Usable client viewport height in pixels.
+        content_height: u32,
+        /// Whether this window currently holds input/visual focus.
+        focused: bool,
+    },
+
+    /// Notifies a window owner that layout or focus changes altered its client viewport.
+    WindowResized {
+        /// Affected [`WindowId`].
+        window_id: WindowId,
+        /// Updated usable client viewport width in pixels.
+        content_width: u32,
+        /// Updated usable client viewport height in pixels.
+        content_height: u32,
+        /// Whether this window currently holds focus.
+        focused: bool,
+    },
+
+    /// Notifies a window owner that its window was closed by the window manager.
+    WindowClosed {
+        /// Closed [`WindowId`].
+        window_id: WindowId,
+    },
+
+    /// Submits a retained [`DrawList`] to `CompositorActor` for `window_id`.
+    SubmitDrawList {
+        /// Target [`WindowId`].
+        window_id: WindowId,
+        /// Complete high-level drawing commands for this window's client area.
+        draw_list: DrawList,
+    },
+
+    /// Sends a window-management control command (`layout`, `focus`, `close`, `list`) to `CompositorActor`.
+    WmCommand {
+        /// Actor that should receive [`Message::WmResponse`] (`None` for fire-and-forget shortcuts).
+        reply_to: Option<ActorId>,
+        /// Requested window manager action.
+        action: WmAction,
+    },
+
+    /// Human-readable outcome of a [`Message::WmCommand`] returned by `CompositorActor`.
+    WmResponse {
+        /// Status or diagnostic text.
+        message: String,
+    },
+
+    /// Queries `NetActor` for IPv4 lease, gateway, DNS, RNG backend, epoch clock, and packet counters.
+    NetQueryStatus {
+        /// Actor receiving [`Message::NetStatusResponse`].
+        reply_to: ActorId,
+    },
+
+    /// Typed network status snapshot returned by `NetActor`.
+    NetStatusResponse(NetStatusReport),
+
+    /// Sets or queries the system Unix epoch timestamp in `NetActor` (used for TLS 1.3 X.509 validation).
+    NetSetEpoch {
+        /// Actor receiving [`Message::NetCommandResponse`].
+        reply_to: ActorId,
+        /// New Unix epoch in seconds, or `None` to query the current epoch without modifying it.
+        epoch_secs: Option<u64>,
+    },
+
+    /// Requests an SNTPv4 wall-clock synchronization over UDP port 123 via `NetActor`.
+    NetSyncNtp {
+        /// Actor receiving [`Message::NetCommandResponse`].
+        reply_to: ActorId,
+    },
+
+    /// Requests an ICMPv4 Echo (`ping`) probe to `target` (IPv4 literal or DNS hostname) via `NetActor`.
+    NetIcmpPing {
+        /// Actor receiving [`Message::NetCommandResponse`].
+        reply_to: ActorId,
+        /// Destination IPv4 address or hostname.
+        target: String,
+        /// Sequence number for the ICMP echo probe.
+        seq: u16,
+    },
+
+    /// Human-readable diagnostic reply for `ping`, `settime`, or `net ntp` operations.
+    NetCommandResponse {
+        /// Formatted result line(s).
+        message: String,
+    },
+
+    /// Asynchronous HTTP/1.1 or HTTPS (TLS 1.3) fetch request dispatched to `NetActor`.
+    HttpFetchRequest {
+        /// Actor receiving [`Message::HttpFetchResponse`].
+        reply_to: ActorId,
+        /// Caller-assigned correlation ID.
+        request_id: u64,
+        /// HTTP request descriptor.
+        request: HttpRequest,
+    },
+
+    /// Asynchronous HTTP/1.1 or HTTPS (TLS 1.3) fetch result delivered by `NetActor`.
+    HttpFetchResponse {
+        /// Echoed correlation ID from [`Message::HttpFetchRequest`].
+        request_id: u64,
+        /// Owned HTTP response or human-readable transport/TLS error description.
+        result: Result<HttpResponse, String>,
+    },
+
+    /// Dispatches a typed FAT32 filesystem operation ([`StorageCmd`]) to `StorageActor`.
+    StorageRequest {
+        /// Actor receiving [`Message::StorageResponse`].
+        reply_to: ActorId,
+        /// Requested storage operation.
+        cmd: StorageCmd,
+    },
+
+    /// Delivers the typed [`StorageEvent`] result of a [`Message::StorageRequest`].
+    StorageResponse(StorageEvent),
+
+    /// Self-scheduled continuation pulse allowing `StorageActor` to yield between chunked SD reads.
+    StoragePumpBlob,
+
+    /// Queries `WifiBootstrapActor` (or hardware firmware loader) for [`FirmwareStatusReport`].
+    FirmwareQueryStatus {
+        /// Actor receiving [`Message::FirmwareStatusResponse`].
+        reply_to: ActorId,
+    },
+
+    /// Re-triggers asynchronous chunked firmware/NVRAM loading from `/firmware/` on FAT32.
+    FirmwareReload {
+        /// Optional actor receiving [`Message::FirmwareStatusResponse`] once reloading completes.
+        reply_to: Option<ActorId>,
+    },
+
+    /// Typed firmware lifecycle & checksum snapshot returned by `WifiBootstrapActor`.
+    FirmwareStatusResponse(FirmwareStatusReport),
+
+    /// Queries `CompositorActor` for structured window and layout metadata (used by `top`).
+    WmQueryState {
+        /// Actor receiving [`Message::WmStateResponse`].
+        reply_to: ActorId,
+    },
+
+    /// Structured snapshot of `CompositorActor` windows and active layout mode.
+    WmStateResponse {
+        /// Active layout mode (`tiling` or `monocle`).
+        layout: WmLayoutMode,
+        /// Open client windows.
+        windows: Vec<WmWindowInfo>,
+    },
+
+    /// Dispatches a safe GPIO operation ([`GpioCmd`]) to `GpioActor`.
+    GpioRequest {
+        /// Actor receiving [`Message::GpioResponse`].
+        reply_to: ActorId,
+        /// Requested GPIO operation.
+        cmd: GpioCmd,
+    },
+
+    /// Delivers the [`GpioEvent`] outcome of a [`Message::GpioRequest`].
+    GpioResponse(GpioEvent),
+
+    /// Self-scheduled continuation pulse allowing `ScriptActor` to yield after each 256-step budget.
+    ScriptStep,
+
+    /// Submits a line or multi-line block of KlastScript code to an interactive REPL `ScriptActor`.
+    ScriptEvalLine {
+        /// KlastScript source fragment to compile and execute inside the persistent REPL environment.
+        code: String,
+    },
+
+    /// Delivers a line of user terminal input to a `ScriptActor` suspended inside `input(prompt)`.
+    ScriptInputLine {
+        /// Trimmed UTF-8 line entered by the user.
+        line: String,
+    },
+
+    /// Urgent `Ctrl+C` interrupt sent to a running `ScriptActor` (aborts current execution cleanly).
+    ScriptInterrupt {
+        /// Human-readable interrupt cause.
+        reason: String,
+    },
+
+    /// Urgent administrative termination signal (`kill <actor_id>`) instructing a user actor to
+    /// release any owned windows/resources and call [`Context::exit_self`].
+    TerminateActor {
+        /// Optional requester actor notified on termination.
+        reply_to: Option<ActorId>,
+        /// Human-readable termination reason.
+        reason: String,
+    },
+
+    /// Notifies `ShellActor` of a newly bootstrapped `ScriptActor`'s assigned [`ActorId`].
+    ScriptStarted {
+        /// Newly spawned `ScriptActor` ID.
+        from: ActorId,
+        /// Script path or `"<repl>"` label.
+        label: String,
+        /// `true` if this actor is an interactive REPL session.
+        repl_mode: bool,
+        /// `true` if launched detached in the background (`run --bg <file.ks>`).
+        background: bool,
+    },
+
+    /// Console text chunk emitted by a `ScriptActor` (`print(...)` or `input(prompt)`).
+    ScriptOutput {
+        /// Emitting `ScriptActor` ID.
+        from: ActorId,
+        /// Formatted UTF-8 output text.
+        text: String,
+        /// `true` when `ScriptActor` is now waiting for a [`Message::ScriptInputLine`] reply.
+        awaiting_input: bool,
+    },
+
+    /// Opens an interactive box-drawn TUI dialog inside `ShellActor` on behalf of `ScriptActor`.
+    ScriptDialogOpen {
+        /// Requesting `ScriptActor` ID expecting [`Message::ScriptDialogReply`].
+        from: ActorId,
+        /// Dialog specification (`Msg`, `Ask`, or `Choice`).
+        dialog: ScriptDialogRequest,
+    },
+
+    /// Delivers the user's TUI dialog confirmation, text answer, or chosen menu index to `ScriptActor`.
+    ScriptDialogReply {
+        /// User dialog result.
+        response: ScriptDialogResponse,
+    },
+
+    /// Notifies `ShellActor` that an interactive REPL `ScriptActor` finished evaluating a snippet
+    /// and is ready for the next `ks> ` line.
+    ScriptReplReady {
+        /// REPL `ScriptActor` ID.
+        from: ActorId,
+    },
+
+    /// Notifies `ShellActor` that a `ScriptActor` has terminated (completed, interrupted, or errored).
+    ScriptExited {
+        /// Terminating `ScriptActor` ID.
+        from: ActorId,
+        /// Optional diagnostic or completion message.
+        summary: Option<String>,
+    },
+}
+
+#[inline]
+const fn granule_bytes(raw: usize) -> usize {
+    const GRANULE: usize = core::mem::size_of::<[usize; 2]>();
+    if raw == 0 {
+        0
+    } else {
+        (raw + GRANULE - 1) & !(GRANULE - 1)
+    }
+}
+
+#[inline]
+pub(crate) fn string_heap_bytes(s: &String) -> usize {
+    granule_bytes(s.capacity())
+}
+
+#[inline]
+fn vec_buf_bytes<T>(v: &Vec<T>) -> usize {
+    granule_bytes(v.capacity() * core::mem::size_of::<T>())
+}
+
+impl Message {
+    /// Exact kernel-heap bytes owned by this [`Message`] envelope, used by the scheduler
+    /// to transfer heap attribution cleanly from sender to receiver across actor IPC.
+    pub(crate) fn owned_heap_bytes(&self) -> usize {
+        match self {
+            Self::Bootstrap
+            | Self::Tick { .. }
+            | Self::SerialRx(_)
+            | Self::Ping { .. }
+            | Self::Pong { .. }
+            | Self::QueryTelemetry { .. }
+            | Self::WindowCreated { .. }
+            | Self::WindowResized { .. }
+            | Self::WindowClosed { .. }
+            | Self::WmCommand { .. }
+            | Self::WmQueryState { .. }
+            | Self::NetQueryStatus { .. }
+            | Self::NetSetEpoch { .. }
+            | Self::NetSyncNtp { .. }
+            | Self::StoragePumpBlob
+            | Self::FirmwareQueryStatus { .. }
+            | Self::FirmwareReload { .. }
+            | Self::GpioRequest { .. }
+            | Self::ScriptStep
+            | Self::ScriptReplReady { .. } => 0,
+
+            Self::ConsoleWrite(s) => string_heap_bytes(s),
+
+            Self::TelemetryResponse { report, .. } => vec_buf_bytes(&report.actors),
+
+            Self::KernelStatsSnapshot { actors, .. } => vec_buf_bytes(actors),
+
+            Self::CreateWindow { title, .. } | Self::SetWindowTitle { title, .. } => {
+                string_heap_bytes(title)
+            }
+
+            Self::SubmitDrawList { draw_list, .. } => {
+                let mut total = vec_buf_bytes(&draw_list.commands);
+                for cmd in &draw_list.commands {
+                    if let DrawCommand::DrawText { text, .. } = cmd {
+                        total += string_heap_bytes(text);
+                    }
+                }
+                total
+            }
+
+            Self::WmResponse { message } | Self::NetCommandResponse { message } => {
+                string_heap_bytes(message)
+            }
+
+            Self::NetStatusResponse(rep) => vec_buf_bytes(&rep.dns_servers),
+
+            Self::NetIcmpPing { target, .. } => string_heap_bytes(target),
+
+            Self::HttpFetchRequest { request, .. } => {
+                let mut total = string_heap_bytes(&request.url) + vec_buf_bytes(&request.headers);
+                for (k, v) in &request.headers {
+                    total += string_heap_bytes(k) + string_heap_bytes(v);
+                }
+                total
+            }
+
+            Self::HttpFetchResponse { result, .. } => match result {
+                Ok(resp) => {
+                    let mut total = string_heap_bytes(&resp.url)
+                        + string_heap_bytes(&resp.reason)
+                        + vec_buf_bytes(&resp.headers)
+                        + vec_buf_bytes(&resp.body);
+                    for (k, v) in &resp.headers {
+                        total += string_heap_bytes(k) + string_heap_bytes(v);
+                    }
+                    total
+                }
+                Err(e) => string_heap_bytes(e),
+            },
+
+            Self::StorageRequest { cmd, .. } => match cmd {
+                StorageCmd::ReadBlob { .. } => 0,
+                StorageCmd::ListDir { path }
+                | StorageCmd::ReadFile { path }
+                | StorageCmd::Delete { path }
+                | StorageCmd::MakeDir { path } => string_heap_bytes(path),
+                StorageCmd::WriteFile { path, data, .. } => {
+                    string_heap_bytes(path) + vec_buf_bytes(data)
+                }
+                StorageCmd::Copy { src, dst } | StorageCmd::Move { src, dst } => {
+                    string_heap_bytes(src) + string_heap_bytes(dst)
+                }
+            },
+
+            Self::StorageResponse(ev) => match ev {
+                StorageEvent::DirListing { path, entries, .. } => {
+                    let mut total = string_heap_bytes(path) + vec_buf_bytes(entries);
+                    for e in entries {
+                        total += string_heap_bytes(&e.name)
+                            + string_heap_bytes(&e.short_name)
+                            + string_heap_bytes(&e.modified);
+                    }
+                    total
+                }
+                StorageEvent::FileData { path, data } => {
+                    string_heap_bytes(path) + vec_buf_bytes(data)
+                }
+                StorageEvent::BlobChunk { data, .. } => vec_buf_bytes(data),
+                StorageEvent::BlobError { message, .. }
+                | StorageEvent::Ok { message }
+                | StorageEvent::Error { message } => string_heap_bytes(message),
+            },
+
+            Self::FirmwareStatusResponse(rep) => {
+                vec_buf_bytes(&rep.loaded_blobs)
+                    + rep.error.as_ref().map_or(0, string_heap_bytes)
+            }
+
+            Self::WmStateResponse { windows, .. } => {
+                let mut total = vec_buf_bytes(windows);
+                for w in windows {
+                    total += string_heap_bytes(&w.title);
+                }
+                total
+            }
+
+            Self::GpioResponse(ev) => match ev {
+                GpioEvent::Ok { message, .. } | GpioEvent::Error { message, .. } => {
+                    string_heap_bytes(message)
+                }
+                GpioEvent::StatusReport { pins, .. } => vec_buf_bytes(pins),
+            },
+
+            Self::ScriptEvalLine { code } => string_heap_bytes(code),
+            Self::ScriptInputLine { line } => string_heap_bytes(line),
+            Self::ScriptInterrupt { reason } | Self::TerminateActor { reason, .. } => {
+                string_heap_bytes(reason)
+            }
+            Self::ScriptStarted { label, .. } => string_heap_bytes(label),
+            Self::ScriptOutput { text, .. } => string_heap_bytes(text),
+            Self::ScriptDialogOpen { dialog, .. } => match dialog {
+                ScriptDialogRequest::Msg { title, message } => {
+                    string_heap_bytes(title) + string_heap_bytes(message)
+                }
+                ScriptDialogRequest::Ask { title, question } => {
+                    string_heap_bytes(title) + string_heap_bytes(question)
+                }
+                ScriptDialogRequest::Choice {
+                    title,
+                    question,
+                    options,
+                } => {
+                    let mut total = string_heap_bytes(title)
+                        + string_heap_bytes(question)
+                        + vec_buf_bytes(options);
+                    for opt in options {
+                        total += string_heap_bytes(opt);
+                    }
+                    total
+                }
+            },
+            Self::ScriptDialogReply { response } => match response {
+                ScriptDialogResponse::Ack | ScriptDialogResponse::Selected(_) => 0,
+                ScriptDialogResponse::Text(s) => string_heap_bytes(s),
+            },
+            Self::ScriptExited { summary, .. } => summary.as_ref().map_or(0, string_heap_bytes),
+        }
+    }
+
+    /// Returns `true` for urgent interrupt/termination signals that bypass normal FIFO queueing
+    /// so infinite loops in `ScriptActor` respond immediately on the very next turn.
+    pub(crate) const fn is_urgent_control(&self) -> bool {
+        matches!(
+            self,
+            Self::ScriptInterrupt { .. } | Self::TerminateActor { .. }
+        )
+    }
 }
 
 /// Directory entry mapping a symbolic service name to its [`ActorId`].
@@ -173,7 +1233,7 @@ pub struct DirectoryEntry {
 
 /// Scoped execution environment provided to [`Actor::handle`] during a cooperative turn.
 ///
-/// Stages outgoing messages and console output without holding borrows across actor slots.
+/// Stages outgoing messages, newly spawned actors, and console output without holding borrows across actor slots.
 pub struct Context<'a> {
     self_id: ActorId,
     self_name: &'static str,
@@ -182,7 +1242,9 @@ pub struct Context<'a> {
     directory: &'a [DirectoryEntry],
     pub(crate) staged_sends: &'a mut Vec<(ActorId, Message)>,
     pub(crate) staged_console: &'a mut Vec<String>,
+    pub(crate) staged_spawns: &'a mut Vec<(Box<dyn Actor>, bool)>,
     pub(crate) request_stats: bool,
+    pub(crate) exit_self: bool,
 }
 
 impl<'a> Context<'a> {
@@ -195,6 +1257,7 @@ impl<'a> Context<'a> {
         directory: &'a [DirectoryEntry],
         staged_sends: &'a mut Vec<(ActorId, Message)>,
         staged_console: &'a mut Vec<String>,
+        staged_spawns: &'a mut Vec<(Box<dyn Actor>, bool)>,
     ) -> Self {
         Self {
             self_id,
@@ -204,7 +1267,9 @@ impl<'a> Context<'a> {
             directory,
             staged_sends,
             staged_console,
+            staged_spawns,
             request_stats: false,
+            exit_self: false,
         }
     }
 
@@ -244,7 +1309,7 @@ impl<'a> Context<'a> {
         self.ticks_to_micros(self.now_ticks)
     }
 
-    /// Resolves a live actor's [`ActorId`] by symbolic service name (e.g. `"telemetry"`).
+    /// Resolves a live actor's [`ActorId`] by symbolic service name (e.g. `"compositor"`).
     pub fn lookup_actor(&self, name: &str) -> Option<ActorId> {
         self.directory
             .iter()
@@ -252,12 +1317,26 @@ impl<'a> Context<'a> {
             .map(|entry| entry.id)
     }
 
-    ///Resolves an [`ActorId`] back to its symbolic service name if registered.
+    /// Resolves an [`ActorId`] back to its symbolic service name if registered.
     pub fn actor_name(&self, id: ActorId) -> Option<&'static str> {
         self.directory
             .iter()
             .find(|entry| entry.id == id)
             .map(|entry| entry.name)
+    }
+
+    /// Returns the number of remaining free message slots in `target`'s inbox after
+    /// accounting for messages already staged during this turn (used for cooperative backpressure).
+    pub fn available_inbox_slots(&self, target: ActorId) -> usize {
+        let Some(entry) = self.directory.iter().find(|entry| entry.id == target) else {
+            return 0;
+        };
+        let already_staged = self
+            .staged_sends
+            .iter()
+            .filter(|(dest, _)| *dest == target)
+            .count();
+        entry.available_slots.saturating_sub(already_staged)
     }
 
     /// Enqueues a typed [`Message`] for asynchronous delivery to `target`.
@@ -277,13 +1356,26 @@ impl<'a> Context<'a> {
         Ok(())
     }
 
+    /// Dynamically spawns a new isolated actor at the end of the current cooperative turn.
+    ///
+    /// When `subscribe_ticks` is `true`, the scheduler subscribes the new actor to periodic
+    /// [`Message::Tick`] pulses alongside its initial [`Message::Bootstrap`].
+    pub fn spawn_actor(&mut self, actor: Box<dyn Actor>, subscribe_ticks: bool) {
+        self.staged_spawns.push((actor, subscribe_ticks));
+    }
+
+    /// Requests that the scheduler terminate and unregister this actor after the current turn completes.
+    pub fn exit_self(&mut self) {
+        self.exit_self = true;
+    }
+
     /// Requests that the scheduler deliver an authoritative [`Message::KernelStatsSnapshot`]
     /// to this actor's inbox at the end of the current turn.
     pub fn request_kernel_stats(&mut self) {
         self.request_stats = true;
     }
 
-    /// Queues UTF-8 console output to be drained asynchronously by the kernel's console sink.
+    /// Queues UTF-8 console output to be drained asynchronously by the kernel's UART console sink.
     pub fn emit_console(&mut self, text: impl Into<String>) {
         self.staged_console.push(text.into());
     }
@@ -296,6 +1388,11 @@ impl<'a> Context<'a> {
 pub trait Actor {
     /// Symbolic name registered in the kernel actor directory.
     fn name(&self) -> &'static str;
+
+    /// Reports this actor's current boot/dependency-sequencing [`ActorLifecycleState`].
+    fn lifecycle_state(&self) -> ActorLifecycleState {
+        ActorLifecycleState::Ready
+    }
 
     /// Cooperatively processes one [`Message`] to completion without blocking.
     fn handle(&mut self, msg: Message, ctx: &mut Context<'_>);

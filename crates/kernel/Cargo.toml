@@ -12,3 +12,4 @@ global-allocator = []
 
 [dependencies]
 klastos-hal.workspace = true
+klastos-gfx.workspace = true

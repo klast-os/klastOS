@@ -142,7 +142,30 @@ impl Actor for TelemetryActor {
             Message::SerialRx(_)
             | Message::ConsoleWrite(_)
             | Message::Pong { .. }
-            | Message::TelemetryResponse { .. } => {}
+            | Message::TelemetryResponse { .. }
+            | Message::CreateWindow { .. }
+            | Message::SetWindowTitle { .. }
+            | Message::WindowCreated { .. }
+            | Message::WindowResized { .. }
+            | Message::WindowClosed { .. }
+            | Message::SubmitDrawList { .. }
+            | Message::WmCommand { .. }
+            | Message::WmResponse { .. }
+            | Message::NetQueryStatus { .. }
+            | Message::NetStatusResponse(_)
+            | Message::NetSetEpoch { .. }
+            | Message::NetSyncNtp { .. }
+            | Message::NetIcmpPing { .. }
+            | Message::NetCommandResponse { .. }
+            | Message::HttpFetchRequest { .. }
+            | Message::HttpFetchResponse { .. }
+            | Message::StorageRequest { .. }
+            | Message::StorageResponse(_)
+            | Message::StoragePumpBlob
+            | Message::FirmwareQueryStatus { .. }
+            | Message::FirmwareReload { .. }
+            | Message::FirmwareStatusResponse(_)
+            | _ => {}
         }
     }
 }

@@ -1,0 +1,103 @@
+# Capitolul 4: Compozitorul `KlastWM` și aplicațiile grafice
+
+## 4.1 Arhitectură grafică declarativă fără X11 sau Wayland
+
+Mediile grafice tradiționale suprapun un *toolkit* de ferestre peste protocoalele Wayland sau X11, tampoane de memorie partajată (`shm_open`), drivere DRM/KMS și stive GPU complexe — depășind ușor zece milioane de linii de cod înainte de afișarea unui singur dreptunghi.
+
+KlastOS oferă un spațiu grafic fluid la rezoluția `1024 × 768` (`32 bpp`) în doar câteva mii de linii de cod Rust `#![forbid(unsafe_code)]`, prin **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`) și pachetul **`klastos-gfx`**:
+
+1. **Liste declarative de desenare `DrawList` prin IPC:** Actorii de aplicație (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ScriptActor`, `DemoMonitorActor`) nu accesează niciodată direct memoria video și nu alocă bitmap-uri uriașe per fereastră. În schimb, fiecare actor construiește o listă compactă `DrawList` (`Vec<DrawCommand>`) în coordonate locale `(0, 0)` și trimite `Message::SubmitDrawList { window_id, draw_list }` către `CompositorActor`.
+2. **Cele șapte primitive grafice `DrawCommand` (`crates/kernel/src/actor.rs`):**
+   - `DrawCommand::Clear { color: u32 }` — Umple suprafața ferestrei cu o culoare `0x00RRGGBB`.
+   - `DrawCommand::FillRect { rect: Rect, color: u32 }` — Desenează un dreptunghi plin, decupat automat la marginile ferestrei.
+   - `DrawCommand::DrawBorder { rect: Rect, color: u32 }` — Trasează un chenar de 1 pixel.
+   - `DrawCommand::DrawText { x: u32, y: u32, text: String, fg: u32, bg: Option<u32> }` — Afișează text UTF-8 folosind **fontul bitmap monospațiat `8 × 16` integrat** (care acoperă ASCII, simbolurile Unicode pentru chenare simple și duble `U+2500..U+256C`, toate cele 256 de tipare Unicode Braille `U+2800..=U+28FF`, diacriticele românești `ă, â, î, ș, ț` și simbolurile matematice).
+   - `DrawCommand::DrawLogo96 { x: u32, y: u32, fg: u32 }` — Îmbină alfa masca `96 × 96` a mascotei Mochi (`klastos_logo_96.alpha`) peste fundalul curent.
+   - `DrawCommand::DrawLine { x0, y0, x1, y1, color }` și `DrawCommand::DrawCircle { cx, cy, radius, color }` — Algoritmii întregi Bresenham și Midpoint utilizați de pânza geometrică KlastScript.
+3. **Dublă tamponare cu comutare hardware de pagină (*Page Flipping*):** Ori de câte ori o fereastră trimite un nou `DrawList`, își schimbă focusul sau actualizează telemetria, `CompositorActor` marchează cadrul ca modificat, rasterizează ferestrele vizibile în pagina secundară a framebuffer-ului virtual `1024 × 1536` (`pixels_u32_mut()`) și apelează `FramebufferDevice::present()` (`TAG_SET_VIRT_OFFSET = 0x0004_8009`) la următoarea bătaie de `40 Hz` — eliminând complet pâlpâirea (*flicker*).
+
+---
+
+## 4.2 Aranjamentele Tiling (Master-Stack) și Monocle & Bara de stare
+
+`KlastWM` este inspirat de managerele clasice de ferestre controlate din tastatură (`dwm`, `rio` și *Acme* din Plan 9): ferestrele se organizează automat pe ecran, fără suprapuneri haotice.
+
+```text
++--------------------------------------------------------------------------+
+|  1:klast   []= TILING   *1:shell   2:KlastEdit   AArch64 | Heap | Uptime | <- Bară 26px
++----------------------------------------+---------------------------------+
+| > [#1] shell - KlastOS Terminal  FOCUS | [#2] KlastEdit - /salut.ks      |
+|----------------------------------------|---------------------------------|
+| klastos> run /examples/ro/geometrie.ks | /salut.ks [ Save|Reload|Exec ]  |
+|                                        |---------------------------------|
+|        Panou Master 56%                |   1 | -- Exemplu KlastScript    |
+|        (windows[0])                    |   2 | print("Salut, Mochi!")    |
+|                                        +---------------------------------+
+|                                        | [#3] klast - /bookmarks.md      |
+|                                        |---------------------------------|
+|                                        |        Stivă Verticală 44%      |
+|                                        |        (windows[1..N])          |
++----------------------------------------+---------------------------------+
+```
+
+### Modurile de aranjare (`WmLayoutMode`)
+
+- **`WmLayoutMode::Tiling` (Master-Stack — Implicit):**
+  - Cu **o singură fereastră deschisă**, aceasta ocupă întregul spațiu util (`6 px` margine exterioară, `1012 × 730` pixeli pe `1024 × 768`).
+  - Cu **$N \ge 2$ ferestre deschise**, `klastos_gfx::layout` împarte ecranul orizontal în raport **`56% : 44%`** (`split_h_ratio(56, 100, 6)`): `windows[0]` ocupă coloana stângă Master, iar `windows[1..N]` împart egal coloana dreaptă Stack, cu spațieri de `6 px`. La fiecare redimensionare, actorii proprietari primesc automat `Message::WindowResized { window_id, content_width, content_height, focused }`, reformatând pe loc coloanele de text.
+- **`WmLayoutMode::Monocle` (Focus pe tot ecranul):**
+  - Fereastra focalizată se extinde pe 100% din spațiul de lucru, în timp ce celelalte ferestre rămân active în fundal și pot fi aduse în față prin comutarea focusului (indicator `[M] MONOCLE (N)` în bara de sus).
+
+### Telemetria din bara superioară (`26 px`)
+
+- **Stânga:** Eticheta spațiului (`1:klast`), modul activ (`[]= TILING` sau `[M] MONOCLE (N)`) și filele ferestrelor (`*1:shell`, `2:KlastEdit`, `3:klast` — fereastra activă este marcată cu `*` și subliniată în cyan `#38BDF8`).
+- **Dreapta:** Actualizată la `2 Hz` (`20` de bătăi), afișând `<ARHITECTURĂ> │ Heap <folosit>/<total> KiB │ Up OO:MM:SS`.
+
+---
+
+## 4.3 Rutarea tastaturii și scurtăturile globale `KlastWM`
+
+Toți octeții proveniți de la tastatură (`Message::SerialRx(u8)` din UART0 sau din traducerea USB HID) ajung mai întâi în **`CompositorActor`**. Acesta interceptează scurtăturile globale de ferestre și redirecționează restul caracterelor exclusiv către **actorul care deține fereastra focalizată**:
+
+| Scurtătură Activă (`v0.1.0`) | Echivalent CLI | Convenție Desktop / USB HID | Acțiune |
+| :--- | :--- | :--- | :--- |
+| **`Ctrl+T`** (`0x14`) | `wm layout toggle` | `Alt+M` *(ESC+`m`)* | Comută între modul **Tiling Master-Stack** (`[]=`) și **Monocle** (`[M]`). |
+| **`Ctrl+N`** (`0x0E`) | `wm focus next` | `Alt+Tab` | Mută focusul tastaturii pe următoarea fereastră deschisă. |
+| — | `wm focus <id>` | `Alt+Enter` | Focalizează direct fereastra cu `WindowId`-ul `<id>` (ex. `wm focus 1`). |
+| **`q`** / **`Ctrl+Q`** *(în app)* | `wm close <id>` | `Alt+Q` | Închide fereastra `<id>` (fereastra `WindowId(1)` a terminalului primar este protejată). |
+| — | `wm splash` / `splash` | — | Reafișează ecranul cu Mochi (*Midnight Boot Splash*) până la următoarea tastă. |
+
+> **De ce `Ctrl+T` și `Ctrl+N` sunt scurtăturile primare în `v0.1.0`:** Pe conexiunile seriale UART cu 3 fire (`make run`, `picocom`, `minicom`), emulatoarele de terminal ale sistemului gazdă interceptează frecvent `Alt+Tab` sau `Alt+Enter` înainte ca octeții să ajungă pe cablul serial. Codurile de control ASCII pe un singur octet (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`) funcționează identic atât prin cablu serial și QEMU, cât și pe o tastatură fizică USB HID.
+
+---
+
+## 4.4 Ghid de utilizare: Editorul modal `KlastEdit`
+
+Lansat prin **`edit <cale_fișier>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, nume actor `"edit"`) îmbină **viteza editării modale în stil Vi** cu **bara de comenzi *Acme* din Plan 9 (Rob Pike)**, rulând în Rust `#![no_std]` cu numerotarea liniilor, indicator de modificări nesalvate (`*`) și salvare directă pe cardul FAT32 prin `StorageActor`.
+
+### Cele patru moduri de lucru
+
+1. **`NORMAL` (Implicit la deschidere):** Navigare rapidă, ștergere/inserare de linii, comenzi cu două puncte (`:`) sau salt în bara Acme (`Tab`).
+2. **`INSERT`:** Scriere directă de text (`0x20..=0x7E`, `Enter` desparte linia, `Backspace` unește linii, `Tab` inserează 4 spații). Tasta **`Esc`** (fereastră de dezambiguizare `40 ms` `ESC_DISAMBIG_US`) revine în modul `NORMAL`.
+3. **`COMMAND` (`:`):** Linia de comandă din subsol pentru `:w`, `:wq`, `:q`, `:q!`, `:e!`, `:<număr_linie>` și `:exec <verb>`.
+4. **`ACME TAG` (`Tab` din `NORMAL`):** Selectează bara superioară `[ Save | Reload | Exec | Close ]` din tastatură (`Tab` / `h` / `l` / Stânga / Dreapta pentru alegere, `Enter` sau `Space` pentru activare, `Esc` pentru revenire în text).
+
+### Tabelul complet al comenzilor și tastelor în `KlastEdit`
+
+| Mod | Tastă / Comandă | Efect |
+| :--- | :--- | :--- |
+| **Orice mod** | **`Ctrl+S`** / **`Ctrl+R`** | **Salvează** imediat pe FAT32 / **Reîncarcă** fișierul de pe disc (`StorageActor`). |
+| **Orice mod** | **`Ctrl+E`** / **`Ctrl+Q`** | **Execută** verbul Acme pe linia curentă (implicit `wc`) / **Închide** fereastra (avertizează dacă există modificări `*`). |
+| **Normal** | `h` `j` `k` `l` / Săgeți | Mută cursorul Stânga, Jos, Sus, Dreapta. |
+| **Normal** | `0` / `$` / `Home` / `End` | Salt la începutul (`col 0`) sau la sfârșitul liniei curente. |
+| **Normal** | `gg` / `G` / `PgUp` / `PgDn` | Salt la prima linie, la ultima linie sau derulare cu o pagină. |
+| **Normal** | `i` / `I` / `a` / `A` | Intră în modul `INSERT` la cursor, la începutul liniei, după cursor sau la capătul liniei. |
+| **Normal** | `o` / `O` | Deschide o linie nouă dedesubt (`o`) sau deasupra (`O`) și intră în `INSERT`. |
+| **Normal** | `x` / `Delete` / `dd` | Șterge caracterul de sub cursor (`x`) sau șterge întreaga linie curentă (`dd`). |
+| **Normal** | `Tab` | Focalizează **bara superioară Plan 9 Acme** (`[ Save \| Reload \| Exec \| Close ]`). |
+| **Command** | `:w [cale]` / `:wq` | Salvează pe cardul FAT32 (opțional la o `cale` nouă); `:wq` (sau `:x`) salvează și închide. |
+| **Command** | `:q` / `:q!` / `:e!` | Închide editorul (`:q!` renunță la modificările nesalvate); `:e!` reîncarcă fișierul de pe disc. |
+| **Command** | `:<număr>` | Sare direct la linia `<număr>` (ex. `:42`). |
+| **Command** | `:exec <verb>` | Execută verbe integrate Acme: **`wc`** (statistici linii/cuvinte/octeți), **`sort`** (ordonare alfabetică a liniilor), **`trim`** (eliminare spații de la capătul rândurilor), **`upper`** / **`lower`** (majuscule/minuscule pe linia curentă) sau **`toggle`** (comută layout-ul `KlastWM`). |
+
+> **Trucul contextual `Exec` în stil Plan 9 Acme:** Dacă plasați cursorul pe o linie din document care conține un verb recunoscut (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload` sau `Close`) și apăsați **`Ctrl+E`** (sau activați butonul `[ Exec ]` din bara de sus), `KlastEdit` execută direct acea comandă!

@@ -273,6 +273,20 @@ impl<const PERIPHERAL_BASE: usize> FramebufferDevice for Bcm283xFramebuffer<PERI
         unsafe { core::slice::from_raw_parts_mut(base, self.page_size_bytes) }
     }
 
+    #[inline]
+    fn pixels_u32_mut(&mut self) -> Option<&mut [u32]> {
+        if !self.initialized || self.page_size_bytes == 0 {
+            return None;
+        }
+        let base = self.active_page_base();
+        if (base & 3) != 0 {
+            return None;
+        }
+        // SAFETY: `base` is 4096-byte aligned and `page_size_bytes` is a multiple of 4 bytes
+        // within VideoCore IV's exclusively owned 32-bpp scanout allocation.
+        Some(unsafe { core::slice::from_raw_parts_mut(base as *mut u32, self.page_size_bytes / 4) })
+    }
+
     fn clear(&mut self, color: Color) {
         if !self.initialized {
             return;

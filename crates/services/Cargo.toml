@@ -1,6 +1,6 @@
 [package]
 name = "klastos-services"
-description = "Architecture-agnostic system service actors (TelemetryActor, DisplayActor, ShellActor) for KlastOS"
+description = "Architecture-agnostic system service actors (TelemetryActor, CompositorActor, ShellActor, DemoMonitorActor) for KlastOS"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,4 +8,11 @@ authors.workspace = true
 
 [dependencies]
 klastos-hal.workspace = true
+klastos-gfx.workspace = true
 klastos-kernel.workspace = true
+klastos-klastscript.workspace = true
+rand_core.workspace = true
+embedded-io.workspace = true
+embedded-tls.workspace = true
+embedded-sdmmc.workspace = true
+smoltcp.workspace = true

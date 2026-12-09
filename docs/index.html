@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title data-i18n="meta.title">KlastOS v0.1.0 "Mochi" — Pure Actor Microkernel in #![no_std] Rust</title>
+  <meta
+    name="description"
+    content="KlastOS is an experimental, non-POSIX, pure message-passing actor microkernel written from scratch in #![no_std] Rust for ARMv6 and AArch64 Raspberry Pi hardware under GNU GPLv3."
+    data-i18n-attr="content:meta.description"
+  />
+  <meta property="og:title" content="KlastOS v0.1.0 &quot;Mochi&quot; — Pure Actor Microkernel" />
+  <meta
+    property="og:description"
+    content="Zero POSIX legacy. Everything is an isolated Rust actor: KlastWM tiling compositor, TLS 1.3 networking, FAT32 storage, Acme-inspired modal editor, and native web reader."
+  />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="assets/art/mochi_hero_banner.jpg" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <link rel="alternate" hreflang="en" href="?lang=en" />
+  <link rel="alternate" hreflang="ro" href="?lang=ro" />
+  <link rel="icon" type="image/png" href="assets/favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Sticky Navigation Bar -->
+  <header class="site-header" id="site-header">
+    <div class="container nav-inner">
+      <a class="brand" href="#top">
+        <span class="brand-mark"><img id="brand-logo" src="assets/mochi_mark_dark.png" alt="Mochi mascot emblem" data-i18n-attr="alt:brand.logoAlt" /></span>
+        <span class="brand-name">KlastOS</span>
+        <span class="brand-version">v0.1.0 "Mochi"</span>
+      </a>
+
+      <nav id="nav-links" class="nav-links" aria-label="Primary navigation" data-i18n-attr="aria-label:nav.aria">
+        <a href="#desktop" data-i18n="nav.desktop">Live Desktop</a>
+        <a href="#actors" data-i18n="nav.actors">Actors</a>
+        <a href="#architecture" data-i18n="nav.architecture">Architecture</a>
+        <a href="#hardware" data-i18n="nav.roadmap">Roadmap</a>
+        <a href="#artwork" data-i18n="nav.mascot">Mascot</a>
+        <a href="#quickstart" data-i18n="nav.quickstart">Quick Start</a>
+      </nav>
+
+      <div class="nav-actions">
+        <div class="lang-switch" role="group" aria-label="Choose language" data-i18n-attr="aria-label:lang.aria">
+          <button class="lang-btn active" type="button" data-lang-switch="en" aria-pressed="true" lang="en" title="English" aria-label="English" data-i18n-attr="title:lang.en;aria-label:lang.en">EN</button>
+          <span class="lang-sep" aria-hidden="true"></span>
+          <button class="lang-btn" type="button" data-lang-switch="ro" aria-pressed="false" lang="ro" title="Romanian" aria-label="Romanian" data-i18n-attr="title:lang.ro;aria-label:lang.ro">RO</button>
+        </div>
+
+        <button id="theme-toggle" class="theme-btn" type="button" aria-label="Switch between the Dark and Plan 9 Acme themes" data-i18n-attr="aria-label:theme.aria">
+          <span class="theme-label-prefix" data-i18n="theme.prefix">Theme:</span>
+          <span id="theme-label-name">Dark</span>
+        </button>
+
+        <button
+          id="menu-toggle"
+          class="menu-toggle"
+          type="button"
+          aria-controls="nav-links"
+          aria-expanded="false"
+          aria-label="Open menu"
+        >
+          <span class="menu-toggle-bars" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container">
+        <div class="hero-grid">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-dot"></span>
+              <span>v0.1.0 "Mochi" &bull; #![no_std] Rust 2024 &bull; GNU GPLv3</span>
+            </div>
+            <h1 data-i18n-html="hero.title">Pure Actor Microkernel.<br><span class="accent">Zero POSIX Legacy.</span></h1>
+            <p class="hero-lead" data-i18n-html="hero.lead"><strong>KlastOS</strong> discards <code>fork()</code>, file descriptors, and shared-memory mutexes. Every subsystem—from the <strong>KlastWM</strong> tiling framebuffer compositor and <strong>TLS&nbsp;1.3</strong> network stack to <strong>FAT32</strong> storage, the Plan&nbsp;9 Acme-inspired <strong>KlastEdit</strong> modal editor, and <strong>KlastBrowser</strong>—runs as an isolated message-passing actor on bare-metal ARMv6 &amp; AArch64 silicon.</p>
+            <div class="cta-row">
+              <a class="btn btn-primary" href="#quickstart" data-i18n="hero.ctaBuild">Build &amp; Boot in QEMU</a>
+              <a class="btn btn-secondary" href="#desktop" data-i18n="hero.ctaCaptures">Explore Framebuffer Captures</a>
+              <a class="btn btn-secondary" href="#artwork" data-i18n="hero.ctaWallpapers">Mochi Wallpapers</a>
+            </div>
+          </div>
+
+          <div class="hero-art-card">
+            <img
+              id="hero-banner-img"
+              src="assets/art/mochi_hero_banner.jpg"
+              alt="KlastOS v0.1.0 Mochi mascot hero illustration surrounded by tiling windows, silicon traces, and actor nodes"
+              data-i18n-attr="alt:hero.bannerAlt"
+              data-zoomable
+              data-full="assets/art/mochi_hero_banner.jpg"
+            />
+            <div class="hero-art-caption">
+              <span data-i18n="hero.captionMascot">Official Mascot: Mochi (GPL-3.0-only)</span>
+              <span data-i18n="hero.captionArch">ARMv6K + AArch64 Bare-Metal</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Key Engineering Metrics -->
+        <div class="metrics-strip">
+          <div class="metric-card">
+            <div class="metric-value">639 KiB</div>
+            <div class="metric-label" data-i18n-html="metric.kernel.label">Stripped 64-bit <code>kernel8.img</code> (682 KiB ARMv6 <code>kernel.img</code>)</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value" data-i18n="metric.mutexes.value">0 Mutexes</div>
+            <div class="metric-label" data-i18n="metric.mutexes.label">100% bounded typed IPC inboxes with per-actor heap attribution</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">forbid(unsafe)</div>
+            <div class="metric-label" data-i18n-html="metric.unsafe.label">Enforced across <code>klastos-hal</code>, <code>klastos-gfx</code> &amp; <code>klastos-services</code></div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">TLS 1.3 + FAT32</div>
+            <div class="metric-label" data-i18n-html="metric.net.label">Pure <code>no_std</code> <code>smoltcp</code>, <code>embedded-tls</code>, Hardware TRNG &amp; SDHC</div>
+          </div>
+          <div class="metric-card">
+            <div class="metric-value">1024&times;768</div>
+            <div class="metric-label" data-i18n-html="metric.display.label">Double-buffered VideoCore IV <code>KlastWM</code> tiling &amp; monocle desktop</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Authentic QEMU Framebuffer Captures -->
+    <section id="desktop">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="desktop.kicker">Real Bare-Metal Framebuffer Captures</div>
+          <h2 data-i18n="desktop.title">Native Graphical Desktop in ~640 KiB</h2>
+          <p data-i18n-html="desktop.lead">Captured directly from the VideoCore IV linear framebuffer running <code>kernel8.img</code> in QEMU (<code>-M raspi3b</code>). Client actors never touch pixel memory—they submit retained <code>DrawList</code> commands to <code>CompositorActor</code>.</p>
+        </div>
+
+        <div class="showcase-shell">
+          <div class="showcase-tabs" role="tablist" aria-label="KlastOS framebuffer screenshots" data-i18n-attr="aria-label:desktop.tabsAria">
+            <button class="tab-btn active" type="button" role="tab" aria-selected="true" data-shot="tiling" data-i18n="desktop.tab.tiling">1. KlastWM 3-Window Tiling</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-shot="splash" data-i18n="desktop.tab.splash">2. Mochi 256×256 Boot Splash</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-shot="klastfetch" data-i18n="desktop.tab.klastfetch">3. klastfetch System Badge</button>
+            <button class="tab-btn" type="button" role="tab" aria-selected="false" data-shot="top" data-i18n="desktop.tab.top">4. Live 2 Hz top Dashboard</button>
+          </div>
+
+          <div class="showcase-body">
+            <div class="showcase-stage">
+              <img
+                id="showcase-img"
+                src="assets/screenshots/desktop_tiling.png"
+                alt="KlastWM 3-window Master-Stack tiling workspace running ShellActor, KlastEditActor, and KlastBrowserActor"
+                data-zoomable
+              />
+            </div>
+            <div class="showcase-info">
+              <div>
+                <!-- Title, description, and bullets are re-rendered by app.js for the active tab and language. -->
+                <h3 id="showcase-title">KlastWM Master-Stack Tiling Desktop</h3>
+                <p id="showcase-desc">
+                  Three isolated <code>#![no_std]</code> actors rendering concurrently via retained
+                  <code>DrawList</code> IPC messages over the double-buffered 1024&times;768 VideoCore IV framebuffer.
+                </p>
+                <ul id="showcase-bullets" class="showcase-bullets">
+                  <li>Master Pane (#1): <code>ShellActor</code> inspecting live actor states (<code>ps</code>) and <code>CYW43</code> firmware streamer (<code>fw status</code>).</li>
+                  <li>Top Stack (#2): <code>KlastEditActor</code> modal text editor with Plan 9 Acme <code>[ Save | Reload | Exec | Close ]</code> tag bar.</li>
+                  <li>Bottom Stack (#3): <code>KlastBrowserActor</code> rendering <code>/bookmarks.md</code> with tracker stripping and <code>[1]..[5]</code> link jumping.</li>
+                </ul>
+              </div>
+              <div class="zoom-hint" data-i18n="desktop.zoomHint">Click any screenshot to inspect full 1024×768 pixel capture ↗</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Actor Subsystems Grid -->
+    <section id="actors">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="actors.kicker">Everything Is an Actor</div>
+          <h2 data-i18n="actors.title">Isolated Subsystems, Zero Shared Mutable State</h2>
+          <p data-i18n="actors.lead">Every driver, filesystem, network socket, and desktop application owns its private state and communicates strictly by passing typed Rust enums through bounded ring-buffer mailboxes.</p>
+        </div>
+
+        <div class="actors-grid">
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">CompositorActor</span>
+              <span class="actor-crate">compositor.rs</span>
+            </div>
+            <p data-i18n-html="actor.compositor.desc"><code>KlastWM</code> window manager supporting <strong>Master-Stack Tiling</strong> and <strong>Monocle</strong> layouts, hardware Y-offset page-flipping, global shortcuts (<code>Ctrl+T</code>, <code>Ctrl+N</code>), and the step-by-step Mochi boot splash.</p>
+            <div class="actor-tags">
+              <span>DrawList IPC</span>
+              <span>1024&times;768 XRGB8888</span>
+              <span data-i18n="actor.compositor.tag3">Double-Buffered</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">ShellActor</span>
+              <span class="actor-crate">shell.rs</span>
+            </div>
+            <p data-i18n-html="actor.shell.desc">Dual-head interactive terminal mirrored across UART0 and its <code>KlastWM</code> window. Includes <code>klastfetch</code>, UNIX-inspired file utilities (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), and the 2&nbsp;Hz <code>top</code> TUI.</p>
+            <div class="actor-tags">
+              <span>klastfetch</span>
+              <span data-i18n="actor.shell.tag2">Live 2 Hz top</span>
+              <span>UART + GUI</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">KlastEditActor</span>
+              <span class="actor-crate">editor.rs</span>
+            </div>
+            <p data-i18n-html="actor.edit.desc">Lightweight modal text editor (<code>edit &lt;file&gt;</code>) combining Normal/Insert/Command modes (<code>h/j/k/l</code>, <code>i</code>, <code>a</code>, <code>o</code>, <code>dd</code>, <code>:wq</code>) with a Plan&nbsp;9 Acme-inspired <code>[ Save | Reload | Exec | Close ]</code> tag bar.</p>
+            <div class="actor-tags">
+              <span data-i18n="actor.edit.tag1">Modal Vi Keys</span>
+              <span data-i18n="actor.edit.tag2">Plan 9 Acme Tag Bar</span>
+              <span data-i18n="actor.edit.tag3">FAT32 Persist</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">KlastBrowserActor</span>
+              <span class="actor-crate">browser.rs</span>
+            </div>
+            <p data-i18n-html="actor.browser.desc">Native distraction-free HTML &amp; Markdown reader (<code>klast &lt;url|file&gt;</code>). Builds a clean <code>DomNode</code> AST, strips <code>&lt;script&gt;</code>, cookie banners, and <code>utm_*</code>/<code>fbclid</code> trackers, rewrites bloated sites, and exports Markdown bookmarks.</p>
+            <div class="actor-tags">
+              <span>DomNode AST</span>
+              <span data-i18n="actor.browser.tag2">Privacy Rewriter</span>
+              <span>TLS 1.3 + FAT32</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">NetActor</span>
+              <span class="actor-crate">net.rs</span>
+            </div>
+            <p data-i18n-html="actor.net.desc">Pure <code>no_std</code> TCP/IPv4 stack powered by <code>smoltcp</code> (DHCPv4, DNS, ICMPv4, SNTPv4, TCP) and <code>embedded-tls</code> TLS&nbsp;1.3 seeded by BCM283x Hardware TRNG, bridged via SLIP-over-UART1.</p>
+            <div class="actor-tags">
+              <span>smoltcp 0.12</span>
+              <span>TLS 1.3 ECDHE</span>
+              <span data-i18n="actor.net.tag3">Hardware TRNG</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">StorageActor &amp; WifiFw</span>
+              <span class="actor-crate">storage.rs</span>
+            </div>
+            <p data-i18n-html="actor.storage.desc">Owns the Arasan EMMC/SDHC block driver and <code>embedded-sdmmc</code> FAT32 + VFAT LFN filesystem. Cooperatively streams up to 512&nbsp;KiB <code>/firmware/</code> blobs in 2&nbsp;KiB chunks via <code>StorageCmd::ReadBlob</code> without stalling UI frames.</p>
+            <div class="actor-tags">
+              <span>FAT32 + VFAT LFN</span>
+              <span data-i18n="actor.storage.tag2">Chunked ReadBlob</span>
+              <span>CYW43430/43436</span>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Architecture Stack + Interactive Web Shell Simulator -->
+    <section id="architecture">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="arch.kicker">Clean-Room Workspace Design</div>
+          <h2 data-i18n="arch.title">Layered Architecture &amp; Interactive Shell Preview</h2>
+          <p data-i18n-html="arch.lead"><code>crates/kernel</code> and <code>crates/services</code> contain zero inline assembly or MMIO register addresses, keeping the entire OS portable across ARMv6, AArch64, and upcoming ARMv7-A / RISC-V targets.</p>
+        </div>
+
+        <div class="split-two">
+          <!-- Left: Layered Crate Stack -->
+          <div class="arch-diagram">
+            <div class="window-titlebar">
+              <span data-i18n="arch.diagramTitle">▶ [workspace] KlastOS Crate Topology</span>
+              <span class="focus-badge" data-i18n="arch.diagramBadge">9 Crates • Edition 2024</span>
+            </div>
+            <div class="arch-layers">
+              <div class="layer-box">
+                <div class="layer-title">
+                  <span>klastos-services</span>
+                  <span>#![forbid(unsafe_code)]</span>
+                </div>
+                <p class="layer-desc">
+                  <code>CompositorActor</code>, <code>ShellActor</code>, <code>KlastEditActor</code>,
+                  <code>KlastBrowserActor</code>, <code>NetActor</code>, <code>StorageActor</code>,
+                  <code>WifiBootstrapActor</code>, <code>TelemetryActor</code>
+                </p>
+              </div>
+
+              <div class="layer-box mint">
+                <div class="layer-title">
+                  <span>klastos-gfx + build.rs</span>
+                  <span>#![forbid(unsafe_code)]</span>
+                </div>
+                <p class="layer-desc" data-i18n-html="arch.layer.gfx">Zero-dependency 2D software rasterizer, 8×16 bitmap font, <code>splash.rs</code> theme-aware alpha blitter, and compile-time JPEG → Lanczos3 <code>.alpha</code> generator.</p>
+              </div>
+
+              <div class="layer-box">
+                <div class="layer-title">
+                  <span>klastos-kernel</span>
+                  <span data-i18n="arch.layer.kernelTag">16 MiB Arena + Scheduler</span>
+                </div>
+                <p class="layer-desc" data-i18n="arch.layer.kernel">Cooperative actor scheduler, typed bounded IPC queues, and coalescing free-list global allocator with exact per-actor heap attribution &amp; IPC byte transfer.</p>
+              </div>
+
+              <div class="layer-box mint">
+                <div class="layer-title">
+                  <span>klastos-hal</span>
+                  <span>#![forbid(unsafe_code)]</span>
+                </div>
+                <p class="layer-desc" data-i18n-html="arch.layer.hal">Pure hardware traits: <code>UartDevice</code>, <code>ClockSource</code>, <code>RngSource</code>, <code>FramebufferDevice</code>, <code>NetDevice</code>, <code>BlockDevice</code>.</p>
+              </div>
+
+              <div class="layer-box amber">
+                <div class="layer-title">
+                  <span>bcm283x + arch-{arm,aarch64} + bsp-{rpi-zero,rpi3}</span>
+                  <span data-i18n="arch.layer.siliconTag">Silicon &amp; Boot</span>
+                </div>
+                <p class="layer-desc" data-i18n-html="arch.layer.silicon">Self-relocating <code>boot.s</code>, VFPv2/NEON init, EL2→EL1 drop, PL011/Mini-UART, 1&nbsp;MHz System Timer, Hardware TRNG, VideoCore IV Mailbox FB &amp; Arasan EMMC.</p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Interactive Browser Mini-REPL -->
+          <div class="repl-card">
+            <div class="window-titlebar">
+              <span data-i18n="repl.title">▶ [#1] shell - KlastOS Interactive Preview</span>
+              <span class="focus-badge">FOCUS 70x22</span>
+            </div>
+            <div class="repl-presets">
+              <button class="preset-chip" type="button" data-cmd="klastfetch">klastfetch</button>
+              <button class="preset-chip" type="button" data-cmd="ps">ps</button>
+              <button class="preset-chip" type="button" data-cmd="fw status">fw status</button>
+              <button class="preset-chip" type="button" data-cmd="ls">ls</button>
+              <button class="preset-chip" type="button" data-cmd="net status">net status</button>
+              <button class="preset-chip" type="button" data-cmd="help">help</button>
+            </div>
+            <pre id="repl-output" class="repl-output">============================================================
+  KlastOS v0.1.0 "Mochi"  |  Official Mascot: Mochi (GNU GPLv3)
+  Platform        : Raspberry Pi Zero 2 W / 3B+ (BCM2837, AArch64)
+  Window Manager  : KlastWM Tiling/Monocle CompositorActor
+  Storage         : FAT32 SD/EMMC StorageActor (mounted at /)
+============================================================
+<span data-i18n="repl.intro">Click a command chip above or type below (e.g. 'klastfetch', 'ps'):</span>
+</pre>
+            <form id="repl-form" class="repl-input-row" autocomplete="off">
+              <span class="repl-prompt">klastos&gt;</span>
+              <input
+                id="repl-input"
+                class="repl-input"
+                type="text"
+                placeholder="Type klastfetch, ps, fw status, ls, net status, help..."
+                aria-label="Simulated KlastOS shell input"
+                data-i18n-attr="placeholder:repl.placeholder;aria-label:repl.inputAria"
+              />
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Hardware Support & Milestone Roadmap -->
+    <section id="hardware">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="hw.kicker">Silicon Targets &amp; Progress</div>
+          <h2 data-i18n="hw.title">Hardware Support &amp; Milestone Status</h2>
+          <p data-i18n-html="hw.lead">Every completed milestone builds 100% offline from source and runs identically across both 32-bit ARMv6 (<code>qemu-system-arm -M raspi0</code>) and 64-bit AArch64 (<code>qemu-system-aarch64 -M raspi3b</code>).</p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="hw.th.milestone">Milestone</th>
+                <th data-i18n="hw.th.subsystem">Subsystem / Capability</th>
+                <th data-i18n="hw.th.target">Target Architecture &amp; Silicon</th>
+                <th data-i18n="hw.th.status">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m1.label">Milestone 1</strong></td>
+                <td data-i18n="hw.m1.sub">ARMv6 Bare-Metal Boot, Coalescing Heap, Cooperative Actor Scheduler &amp; UART CLI</td>
+                <td>Raspberry Pi Zero / Zero W (BCM2835, <code>armv6k-none-eabihf</code>)</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m2.label">Milestone 2</strong></td>
+                <td data-i18n-html="hw.m2.sub">64-bit AArch64 Port (EL2→EL1, Core Parking) &amp; VideoCore IV Double-Buffered Framebuffer</td>
+                <td>Raspberry Pi Zero 2 W / Pi 3B+ (BCM2837, <code>aarch64-unknown-none</code>)</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m3.label">Milestone 3</strong></td>
+                <td data-i18n-html="hw.m3.sub"><code>klastos-gfx</code> 2D Rasterizer, Native Mochi Boot Splash &amp; <code>KlastWM</code> Tiling/Monocle Compositor</td>
+                <td data-i18n-html="hw.m3.target">ARMv6K &amp; AArch64 (<code>kernel.img</code> + <code>kernel8.img</code>)</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m4.label">Milestone 4</strong></td>
+                <td data-i18n-html="hw.m4.sub"><code>NetActor</code> (<code>smoltcp</code> DHCP/DNS/ICMP/SNTP/TCP, BCM283x TRNG &amp; <code>embedded-tls</code> TLS 1.3)</td>
+                <td data-i18n="hw.m4.target">ARMv6K &amp; AArch64 + Host SLIP-over-UART1 Bridge</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m5.label">Milestone 5</strong></td>
+                <td data-i18n-html="hw.m5.sub">Arasan EMMC/SDHC Driver, <code>StorageActor</code> FAT32 + Chunked <code>ReadBlob</code> Firmware Streamer &amp; <code>top</code></td>
+                <td data-i18n-html="hw.m5.target">ARMv6K &amp; AArch64 (64 MiB FAT32 <code>sd.img</code> + real microSD)</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m6.label">Milestone 6</strong></td>
+                <td data-i18n-html="hw.m6.sub"><code>KlastEditActor</code> (Modal + Plan 9 Acme Tag Bar), <code>KlastBrowserActor</code> &amp; <code>klastfetch</code></td>
+                <td data-i18n="hw.m6.target">ARMv6K &amp; AArch64</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m7.label">Milestone 7</strong></td>
+                <td data-i18n-html="hw.m7.sub">Native <code>CYW43430</code> / <code>CYW43436</code> SDIO Wi-Fi Driver Actor (<code>ReadBlob</code> sequencer ready)</td>
+                <td data-i18n="hw.m7.target">Raspberry Pi Zero W &amp; Pi Zero 2 W On-Board Wi-Fi</td>
+                <td><span class="status-pill status-next" data-i18n="hw.status.next">Firmware Pipeline Ready</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.future.label">Future</strong></td>
+                <td data-i18n="hw.future.sub">Allwinner H3 BSP &amp; 64-bit RISC-V Port</td>
+                <td data-i18n-html="hw.future.target">Orange Pi PC Plus (<code>armv7a-none-eabihf</code>) &amp; RV64GC (<code>virt</code> / SBCs)</td>
+                <td><span class="status-pill status-planned" data-i18n="hw.status.planned">Planned</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mascot, Brand Assets & 1080p Wallpapers -->
+    <section id="artwork">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="art.kicker">Official Mascot &amp; Press Kit</div>
+          <h2 data-i18n="art.title">Meet Mochi — Artwork &amp; 1080p Wallpapers</h2>
+          <p data-i18n-html="art.lead"><strong>Mochi</strong> is the official mascot of KlastOS and the namesake of <code>v0.1.0 "Mochi"</code>. All Mochi artwork, compile-time alpha masks, banners, and desktop wallpapers are freely licensed under the <strong>GNU General Public License v3.0 (GPLv3)</strong>.</p>
+        </div>
+
+        <div class="mascot-banner">
+          <div class="mascot-logo-box">
+            <img src="assets/klastos_logo.jpeg" alt="Official KlastOS Mochi monochrome logo" data-i18n-attr="alt:art.logoAlt" />
+          </div>
+          <div>
+            <h3 style="margin: 0 0 0.55rem;" data-i18n="art.pipelineTitle">From 2048×2048 Ink Linework to Bare-Metal Boot Splash</h3>
+            <p style="margin: 0 0 1rem; color: var(--text-secondary);" data-i18n-html="art.pipelineDesc">During <code>cargo build</code>, <code>crates/gfx/build.rs</code> decodes <code>assets/klastos_logo.jpeg</code> with a self-contained baseline JPEG decoder, topologically flood-fills Mochi's ice-white fur &amp; white sticker rim with an isotropic electric-cyan (<code>#28C8F4</code>) aura, and resamples via a separable <strong>Lanczos3</strong> kernel into <code>klastos_logo_256_midnight.rgb</code> (boot splash), <code>klastos_logo_256.alpha</code> (light theme), and <code>klastos_logo_96.alpha</code> (<code>klastfetch</code>).</p>
+            <div class="cta-row" style="margin-bottom: 0;">
+              <a class="dl-link" href="assets/klastos_logo.jpeg" download data-i18n="art.dl.logo">Original Logo (.jpeg)</a>
+              <a class="dl-link" href="assets/mochi_mark_dark.png" download data-i18n="art.dl.dark">Dark Transparent (.png)</a>
+              <a class="dl-link" href="assets/mochi_mark_light.png" download data-i18n="art.dl.light">Light Transparent (.png)</a>
+              <a class="dl-link" href="assets/art/mochi_hero_banner.jpg" download data-i18n="art.dl.heroDark">Hero Dark (.jpg)</a>
+              <a class="dl-link" href="assets/art/mochi_hero_banner_light.jpg" download data-i18n="art.dl.heroLight">Hero Acme Light (.jpg)</a>
+            </div>
+          </div>
+        </div>
+
+        <div class="wallpapers-grid">
+          <article class="wallpaper-card">
+            <div class="wallpaper-thumb">
+              <img
+                src="assets/wallpapers/mochi_midnight_dark.jpg"
+                alt="Mochi Midnight Microkernel dark widescreen wallpaper"
+                data-i18n-attr="alt:wp.midnight.alt"
+                data-zoomable
+                data-full="assets/wallpapers/mochi_midnight_dark.jpg"
+              />
+            </div>
+            <div class="wallpaper-meta">
+              <div>
+                <h3 class="wallpaper-title">Mochi Midnight Microkernel</h3>
+                <p class="wallpaper-sub" data-i18n="wp.midnight.sub">16:9 Widescreen • Obsidian &amp; Cyan Glow</p>
+              </div>
+              <a class="dl-link" href="assets/wallpapers/mochi_midnight_dark.jpg" download data-i18n="wp.download">Download</a>
+            </div>
+          </article>
+
+          <article class="wallpaper-card">
+            <div class="wallpaper-thumb">
+              <img
+                src="assets/wallpapers/mochi_acme_parchment.png"
+                alt="Mochi Plan-9 Parchment 1920x1080 light desktop wallpaper"
+                data-i18n-attr="alt:wp.parchment.alt"
+                data-zoomable
+                data-full="assets/wallpapers/mochi_acme_parchment.png"
+              />
+            </div>
+            <div class="wallpaper-meta">
+              <div>
+                <h3 class="wallpaper-title">Mochi Plan-9 Parchment</h3>
+                <p class="wallpaper-sub" data-i18n="wp.parchment.sub">1920×1080 PNG • Acme Ivory &amp; Aqua Grid</p>
+              </div>
+              <a class="dl-link" href="assets/wallpapers/mochi_acme_parchment.png" download data-i18n="wp.download">Download</a>
+            </div>
+          </article>
+
+          <article class="wallpaper-card">
+            <div class="wallpaper-thumb">
+              <img
+                src="assets/wallpapers/mochi_blueprint_1080p.png"
+                alt="Mochi Kernel Blueprint 1920x1080 engineering grid wallpaper"
+                data-i18n-attr="alt:wp.blueprint.alt"
+                data-zoomable
+                data-full="assets/wallpapers/mochi_blueprint_1080p.png"
+              />
+            </div>
+            <div class="wallpaper-meta">
+              <div>
+                <h3 class="wallpaper-title">Mochi Kernel Blueprint</h3>
+                <p class="wallpaper-sub" data-i18n="wp.blueprint.sub">1920×1080 PNG • Architectural Grid</p>
+              </div>
+              <a class="dl-link" href="assets/wallpapers/mochi_blueprint_1080p.png" download data-i18n="wp.download">Download</a>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Start & Build Instructions -->
+    <section id="quickstart">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="qs.kicker">Build &amp; Run in Seconds</div>
+          <h2 data-i18n="qs.title">Quick Start (QEMU &amp; Real Raspberry Pi)</h2>
+          <p data-i18n-html="qs.lead">Requires a Rust toolchain with <code>rust-src</code>, <code>lld</code> / <code>llvm-objcopy</code>, <code>python3</code> (for <code>mkfat32.py</code> &amp; <code>slip_gateway.py</code>), and QEMU.</p>
+        </div>
+
+        <div class="quickstart-grid">
+          <div class="code-card">
+            <div class="code-card-head">
+              <span data-i18n="qs.build.title">1. Build ARMv6 + AArch64 Kernels &amp; FAT32 SD Image</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-build" data-i18n="qs.copy">Copy</button>
+            </div>
+            <pre><code id="cmd-build" data-i18n="qs.build.code"># Compiles kernel.img (ARMv6) + kernel8.img (AArch64)
+# and generates Mochi alpha masks via crates/gfx/build.rs
+make build
+
+# Optional: populate /firmware/ on sd.img with CYW43430/43436 blobs
+make fetch-firmware</code></pre>
+          </div>
+
+          <div class="code-card">
+            <div class="code-card-head">
+              <span data-i18n="qs.run.title">2. Launch Graphical Desktop + Live TLS 1.3 Bridge</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-run" data-i18n="qs.copy">Copy</button>
+            </div>
+            <pre><code id="cmd-run" data-i18n="qs.run.code"># 64-bit Raspberry Pi Zero 2 W / 3B+ with host SLIP gateway
+make run-net-rpi-zero2
+
+# 32-bit Raspberry Pi Zero / Zero W with host SLIP gateway
+make run-net-rpi-zero
+
+# Headless UART-only mode
+make run-rpi-zero2 QEMU_DISPLAY="-display none"</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div data-i18n-html="footer.tagline"><strong>KlastOS <code>v0.1.0 "Mochi"</code></strong> — Pure Actor-Based Microkernel in <code>#![no_std]</code> Rust.</div>
+      <div data-i18n-html="footer.license">Code &amp; <strong>Mochi</strong> mascot artwork licensed under <strong>GNU GPLv3 (<code>GPL-3.0-only</code>)</strong>.</div>
+    </div>
+  </footer>
+
+  <!-- Full-Resolution Image Lightbox -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-label="Full resolution image preview" data-i18n-attr="aria-label:lightbox.aria">
+    <button id="lightbox-close" class="lightbox-close" type="button" data-i18n="lightbox.close">Close [Esc]</button>
+    <img id="lightbox-img" src="assets/screenshots/desktop_tiling.png" alt="Full size preview" data-i18n-attr="alt:lightbox.imgAlt" />
+  </div>
+
+  <script src="i18n.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

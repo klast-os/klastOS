@@ -8,3 +8,4 @@ authors.workspace = true
 
 [dependencies]
 klastos-hal.workspace = true
+rand_core.workspace = true

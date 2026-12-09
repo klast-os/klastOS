@@ -3,9 +3,17 @@
 
 default: build
 
-# Build both rpi-zero (kernel.img) and rpi-zero2 (kernel8.img)
+# Build both rpi-zero (kernel.img), rpi-zero2 (kernel8.img), and FAT32 sd.img
 build:
     make build
+
+# Generate or reset fresh 64 MiB MBR+FAT32 sd.img (/welcome.txt, /bookmarks.md, /firmware/)
+sd-img:
+    make sd-img
+
+# Download (or copy via KLASTOS_FIRMWARE_SRC) CYW43430/CYW43436 Wi-Fi blobs into /firmware/ on sd.img
+fetch-firmware:
+    make fetch-firmware
 
 # Build ARMv6 Raspberry Pi Zero / Zero W image (kernel.img)
 build-rpi-zero:
@@ -34,6 +42,18 @@ run-rpi-zero:
 # Boot 64-bit AArch64 kernel8.img in QEMU (-M raspi3b) with framebuffer window + UART stdio
 run-rpi-zero2:
     make run-rpi-zero2
+
+# Boot default board attached to macOS host SLIP-over-UART1 TCP/TLS 1.3 gateway
+run-net:
+    make run-net
+
+# Boot ARMv6 kernel.img attached to macOS host SLIP-over-UART1 TCP/TLS 1.3 gateway
+run-net-rpi-zero:
+    make run-net-rpi-zero
+
+# Boot 64-bit AArch64 kernel8.img attached to macOS host SLIP-over-UART1 TCP/TLS 1.3 gateway
+run-net-rpi-zero2:
+    make run-net-rpi-zero2
 
 # Boot ARMv6 ELF directly in QEMU (-M raspi0)
 run-elf-rpi-zero:

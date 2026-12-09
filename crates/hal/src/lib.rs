@@ -14,13 +14,18 @@
 pub mod clock;
 pub mod error;
 pub mod framebuffer;
+pub mod gpio;
 pub mod net;
 pub mod rng;
+pub mod storage;
 pub mod uart;
 
 pub use clock::ClockSource;
 pub use error::{HalError, WouldBlock};
 pub use framebuffer::{Color, FramebufferDevice, FramebufferInfo, PixelFormat};
+pub use gpio::{GpioDevice, GpioPinSnapshot, PinLevel, PinMode};
 pub use net::{LinkState, MacAddress, NetDevice};
+pub use rand_core::{CryptoRng, RngCore};
 pub use rng::RngSource;
+pub use storage::{BlockDevice, DEFAULT_BLOCK_SIZE};
 pub use uart::{UartDevice, UartWriter};

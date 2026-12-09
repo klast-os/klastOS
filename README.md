@@ -1,81 +1,213 @@
-# KlastOS
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/art/mochi_hero_banner_light.jpg" />
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/art/mochi_hero_banner.jpg" />
+    <img src="docs/assets/art/mochi_hero_banner.jpg" alt="KlastOS v0.1.0 &quot;Mochi&quot; — Pure Actor Microkernel in #![no_std] Rust" width="100%" />
+  </picture>
+</p>
 
-**KlastOS** is an experimental, non-POSIX, pure message-passing / actor-based microkernel operating system written from scratch in `#![no_std]` Rust under the **GNU General Public License v3.0 (GPLv3)**.
+<h1 align="center">KlastOS — <code>v0.1.0 "Mochi"</code></h1>
+
+<p align="center">
+  <strong>Experimental, Non-POSIX, Pure Message-Passing Actor Microkernel in <code>#![no_std]</code> Rust</strong><br />
+  <sub>ARMv6 (Raspberry Pi Zero / Zero W) &bull; AArch64 (Raspberry Pi Zero 2 W / Pi 3B+) &bull; GNU GPLv3</sub>
+</p>
+
+<p align="center">
+  <a href="#live-framebuffer-screenshots">Screenshots</a> &bull;
+  <a href="#actor-subsystems">Actor Subsystems</a> &bull;
+  <a href="#target-hardware-roadmap">Hardware Roadmap</a> &bull;
+  <a href="#mascot--official-wallpapers">Mascot &amp; Wallpapers</a> &bull;
+  <a href="#building--running-in-qemu">Quick Start</a> &bull;
+  <a href="#github-pages-landing-page">Landing Page</a>
+</p>
+
+---
+
+**KlastOS** is a clean-room operating system written from scratch in `#![no_std]` Rust (Edition 2024) under the **GNU General Public License v3.0 (`GPL-3.0-only`)**. It discards POSIX legacy—no `fork()`, no integer file descriptors, and no shared-memory multi-threading with mutexes—in favor of **strict actor isolation** over bounded typed IPC mailboxes.
+
+In roughly **639 KiB** (`kernel8.img` on 64-bit AArch64; **682 KiB** `kernel.img` on 32-bit ARMv6), KlastOS boots directly into a double-buffered `1024×768` graphical desktop featuring its own tiling/monocle window compositor (`KlastWM`), a `smoltcp` + `embedded-tls` **TLS 1.3** network stack seeded by hardware TRNG, a persistent **FAT32** SD/EMMC storage & chunked firmware streaming service, a Plan 9 Acme-inspired modal text editor (`KlastEdit`), and a privacy-hardened native HTML/Markdown reader (`KlastBrowser`).
+
+---
+
+## Live Framebuffer Screenshots
+
+All captures below are direct `1024×768` `XRGB8888` VideoCore IV linear framebuffer dumps from `kernel8.img` running bare-metal in QEMU (`-M raspi3b`):
+
+| Native `256×256` Mochi Boot Splash (`splash.rs`) | `KlastWM` 3-Window Master-Stack Tiling Desktop |
+| :---: | :---: |
+| <img src="docs/assets/screenshots/boot_splash.png" alt="KlastOS native 256x256 Mochi boot splash screen" width="480" /> | <img src="docs/assets/screenshots/desktop_tiling.png" alt="KlastWM tiling ShellActor, KlastEditActor, and KlastBrowserActor" width="480" /> |
+| Step-by-step subsystem progress bar (*Midnight Microkernel* Mochi + cyan aura on `#0D1117`) | `ShellActor` (`ps`, `fw status`) + `KlastEditActor` (Acme tag bar) + `KlastBrowserActor` |
+
+| `klastfetch` (`96×96` Mochi Badge & Telemetry) | Live 2 Hz `top` Actor, Heap & Network Monitor |
+| :---: | :---: |
+| <img src="docs/assets/screenshots/klastfetch.png" alt="klastfetch command inside ShellActor" width="480" /> | <img src="docs/assets/screenshots/live_top_tui.png" alt="Interactive live 2 Hz top dashboard" width="480" /> |
+| Renders `klastos_logo_96.alpha` alongside board, `KlastWM`, actor & heap stats | Zero-mutex IPC telemetry with exact per-actor heap ownership tracking |
+
+---
 
 ## Core Architectural Philosophy
 
-- **Zero UNIX/POSIX Legacy:** No `fork()`, no POSIX file descriptors, and no shared-memory multi-threading with mutexes.
-- **Everything Is an Actor:** Every subsystem—telemetry, VideoCore IV framebuffer HUD (`DisplayActor`), interactive shell (`ShellActor`), future `smoltcp` + `embedded-tls` (TLS 1.3) networking, `KlastWM`-style tiling/stacking framebuffer compositor, and native `klast` browser actor—is an isolated [`Actor`](crates/kernel/src/actor.rs) with private state and a bounded typed message inbox.
-- **Strict Hardware Abstraction (`klastos-hal`):** `crates/kernel` and `crates/services` are 100% architecture-agnostic (containing zero hardware registers or inline assembly). Furthermore, `crates/hal` and `crates/services` enforce `#![forbid(unsafe_code)]`.
+- **Zero UNIX/POSIX Legacy:** No `fork()`, no `errno`, no global mutable VFS locks, and no shared-memory threads. Concurrency is modeled purely through asynchronous message passing.
+- **Everything Is an Actor (`klastos-kernel`):** Every driver, filesystem, network stack, compositor, and GUI application implements [`Actor`](crates/kernel/src/actor.rs) with 100% private state and a bounded ring-buffer mailbox of typed [`Message`](crates/kernel/src/actor.rs) variants.
+- **Exact Per-Actor Heap Attribution:** The coalescing free-list global allocator (`16 MiB` arena) attributes every allocation to the active actor and transfers byte credit across IPC boundaries (`Message::owned_heap_bytes()`) so retained `DrawList` buffers never cause accounting drift.
+- **Strict Hardware Abstraction & Memory Safety:** `crates/kernel` and `crates/services` contain **zero** inline assembly or MMIO register addresses. Furthermore, `crates/hal`, `crates/gfx`, and `crates/services` enforce `#![forbid(unsafe_code)]` and `#![deny(missing_docs)]`.
+
+---
+
+## Actor Subsystems
+
+| Actor | Module | Responsibilities |
+| :--- | :--- | :--- |
+| **`CompositorActor`** | [`compositor.rs`](crates/services/src/compositor.rs) | `KlastWM` tiling (**Master-Stack**) & full-screen (**Monocle**) window manager over the double-buffered VideoCore IV framebuffer. Replays retained client `DrawList` commands (`Clear`, `FillRect`, `DrawBorder`, `DrawText`, `DrawLogo96`), routes keyboard focus (`Ctrl+N`, `Ctrl+T`), and renders the Mochi boot splash. |
+| **`ShellActor`** | [`shell.rs`](crates/services/src/shell.rs) | Dual-head interactive CLI mirrored live across UART0 (`-serial stdio`) and its graphical terminal window. Implements `klastfetch`, UNIX-inspired FAT32 utilities (`ls`, `cat`, `write`, `append`, `cp`, `mv`, `rm`, `mkdir`, `cd`, `pwd`), WM controls, networking commands, and the 2 Hz `top` dashboard. |
+| **`KlastEditActor`** | [`editor.rs`](crates/services/src/editor.rs) | Modal text editor (`edit <file>`) running in its own `KlastWM` window with **Normal** (`h/j/k/l`, `i`, `a`, `o`, `x`, `dd`, `:w`, `:q`, `:wq`) and **Insert** modes plus a Plan 9 Acme-inspired `[ Save \| Reload \| Exec \| Close ]` top tag bar (`Tab` to focus). |
+| **`KlastBrowserActor`** | [`browser.rs`](crates/services/src/browser.rs) | Native HTML & Markdown reader (`klast [url\|file]`). Parses content into a `DomNode` AST, strips `<script>`, `<style>`, cookie banners, and `utm_*`/`fbclid`/`gclid` trackers, rewrites bloated Wikipedia/Reddit URLs, supports `[1]`..`[n]` link jumping (`g <num>`), history (`b`), and Markdown bookmarking (`s` -> `/bookmarks/`). |
+| **`NetActor`** | [`net.rs`](crates/services/src/net.rs) | Pure `no_std` TCP/IPv4 stack (`smoltcp` DHCPv4, DNS, ICMPv4, SNTPv4, TCP) + **TLS 1.3** client (`embedded-tls` AES-128-GCM / P-256 ECDHE) seeded by the BCM283x Hardware TRNG, operating over SLIP-over-UART1 (`tools/slip_gateway.py`) with a built-in virtual gateway fallback. |
+| **`StorageActor`** | [`storage.rs`](crates/services/src/storage.rs) | Exclusive owner of the BCM283x Arasan EMMC/SDHC block driver and `embedded-sdmmc` FAT32 + VFAT LFN filesystem. Also implements cooperative non-blocking `2 KiB` chunked binary streaming (`StorageCmd::ReadBlob`) for up to `512 KiB` hardware blobs. |
+| **`WifiBootstrapActor`** | [`firmware.rs`](crates/services/src/firmware.rs) | Boot-time dependency sequencer (`Uninitialized` -> `WaitingForFirmware` -> `Ready`) that streams `/firmware/brcmfmac43430-sdio.{bin,txt}` (Pi Zero W) or `brcmfmac43436-sdio.{bin,txt}` (Pi Zero 2 W) from FAT32 with IEEE CRC-32 verification while keeping UI & UART actors responsive. |
+| **`TelemetryActor`** | [`telemetry.rs`](crates/services/src/telemetry.rs) | Periodic kernel heartbeat emitter and microsecond IPC `Ping`/`Pong` round-trip latency profiler. |
+
+---
 
 ## Target Hardware Roadmap
 
-| Milestone | Target Hardware | Architecture / Target | Status |
+| Milestone | Target Hardware & Subsystems | Architecture / Target | Status |
 | :--- | :--- | :--- | :--- |
-| **Milestone 1** | Raspberry Pi Zero / Zero W (BCM2835) | ARMv6K (`targets/armv6k-none-eabihf.json`) | Implemented |
-| **Milestone 2** | Raspberry Pi Zero 2 W / Pi 3B+ (BCM2837) + VideoCore IV FB | AArch64 (`aarch64-unknown-none`) | Implemented |
-| **Future** | Allwinner H3 (Orange Pi PC Plus) | ARMv7-A (`armv7a-none-eabihf`) | Planned |
-| **Future** | 64-bit RISC-V SBCs / QEMU `virt` | RV64GC (`riscv64gc-unknown-none-elf`) | Planned |
+| **Milestone 1** | Raspberry Pi Zero / Zero W (BCM2835) + Actor Scheduler + UART CLI | ARMv6K (`targets/armv6k-none-eabihf.json`) | **Implemented** |
+| **Milestone 2** | Raspberry Pi Zero 2 W / Pi 3B+ (BCM2837) + VideoCore IV Double-Buffered FB | AArch64 (`aarch64-unknown-none`) | **Implemented** |
+| **Milestone 3** | `klastos-gfx` 2D Rasterizer, Mochi Boot Splash & `KlastWM` Tiling/Monocle WM | ARMv6K & AArch64 | **Implemented** |
+| **Milestone 4** | `NetActor` (`smoltcp` + BCM283x HRNG + `embedded-tls` TLS 1.3 + HTTP/HTTPS) | ARMv6K & AArch64 | **Implemented** |
+| **Milestone 5** | Persistent Storage (`StorageActor`, EMMC/SD, FAT32, `ReadBlob`) + CLI & `top` | ARMv6K & AArch64 | **Implemented** |
+| **Milestone 6** | Modal Editor (`KlastEdit` + Acme Tag Bar), `KlastBrowserActor` & `klastfetch` | ARMv6K & AArch64 | **Implemented** |
+| **Milestone 7** | Native `CYW43430` / `CYW43436` SDIO Wi-Fi Driver (`ReadBlob` sequencer ready) | Pi Zero W & Pi Zero 2 W | **Pipeline Ready** |
+| **Future** | Allwinner H3 BSP (Orange Pi PC Plus) | ARMv7-A (`armv7a-none-eabihf`) | Planned |
+| **Future** | 64-bit RISC-V SBCs & QEMU `virt` | RV64GC (`riscv64gc-unknown-none-elf`) | Planned |
+
+---
+
+## Mascot & Official Wallpapers
+
+<img src="assets/klastos_logo.jpeg" alt="Mochi — Official Mascot of KlastOS" width="180" align="right" />
+
+**Mochi** (`assets/klastos_logo.jpeg`) is the official mascot of **KlastOS** and gives the inaugural release line its codename, **`v0.1.0 "Mochi"`**. Like the rest of KlastOS, all Mochi artwork, alpha masks, banners, and wallpapers are distributed under the **GNU General Public License v3.0 (`GPL-3.0-only`)**.
+
+At compile time, [`crates/gfx/build.rs`](crates/gfx/build.rs) watches `../../assets/klastos_logo.jpeg`, decodes baseline JPEG luminance with zero external dependencies, and resamples via a separable **Lanczos3** filter into three bare-metal assets embedded into `klastos-gfx`:
+- `klastos_logo_256_midnight.rgb` (`256×256×3`, 192 KiB) — *Midnight Microkernel* Mochi sprite (ice-white fur, glossy dark eyes & woodcut ink, white sticker rim, isotropic electric-cyan `#28C8F4` aura, and white `klastOS` wordmark) rendered on the native `#0D1117` boot splash by [`crates/gfx/src/splash.rs`](crates/gfx/src/splash.rs).
+- `klastos_logo_256.alpha` (`256×256`, 64 KiB) — 8-bit alpha mask (`alpha = 255 - luminance`) used for `SplashTheme::LIGHT` (`#1A1A1A` on `#F5F5F0`).
+- `klastos_logo_96.alpha` (`96×96`, 9 KiB) — rendered inside `ShellActor` when invoking `klastfetch`.
+
+<br clear="both" />
+
+### Official Desktop Wallpapers (`docs/assets/wallpapers/`)
+
+| Mochi Midnight Microkernel (Dark) | Mochi Plan-9 Parchment (1080p Light) | Mochi Kernel Blueprint (1080p Grid) |
+| :---: | :---: | :---: |
+| <a href="docs/assets/wallpapers/mochi_midnight_dark.jpg"><img src="docs/assets/wallpapers/mochi_midnight_dark.jpg" alt="Mochi Midnight Microkernel dark wallpaper" width="300" /></a> | <a href="docs/assets/wallpapers/mochi_acme_parchment.png"><img src="docs/assets/wallpapers/mochi_acme_parchment.png" alt="Mochi Plan-9 Parchment 1080p wallpaper" width="300" /></a> | <a href="docs/assets/wallpapers/mochi_blueprint_1080p.png"><img src="docs/assets/wallpapers/mochi_blueprint_1080p.png" alt="Mochi Kernel Blueprint 1080p wallpaper" width="300" /></a> |
+| [`mochi_midnight_dark.jpg`](docs/assets/wallpapers/mochi_midnight_dark.jpg) | [`mochi_acme_parchment.png`](docs/assets/wallpapers/mochi_acme_parchment.png) | [`mochi_blueprint_1080p.png`](docs/assets/wallpapers/mochi_blueprint_1080p.png) |
+
+*(Transparent PNG brand marks for dark and light surfaces are also available in [`docs/assets/mochi_mark_dark.png`](docs/assets/mochi_mark_dark.png) and [`docs/assets/mochi_mark_light.png`](docs/assets/mochi_mark_light.png).)*
+
+---
 
 ## Workspace Layout
 
 ```text
 klastos/
-├── .cargo/config.toml          # Target configs + build-std = ["core", "alloc"]
+├── .cargo/config.toml              # Target configs + build-std = ["core", "alloc"]
+├── .github/workflows/pages.yml     # Automated GitHub Pages deployment from ./docs
+├── assets/
+│   └── klastos_logo.jpeg           # Canonical 2048x2048 Mochi logo read by crates/gfx/build.rs
+├── docs/                           # Self-contained GitHub Pages landing page (.nojekyll)
+│   ├── index.html                  # Landing page (Midnight/Acme themes, screenshots & shell preview)
+│   ├── styles.css                  # Zero-tracker responsive stylesheet
+│   ├── app.js                      # Theme switcher, lightbox, copy buttons & mini-REPL
+│   └── assets/                     # Hero banner, 1080p Mochi wallpapers, brand marks & QEMU captures
 ├── targets/
-│   └── armv6k-none-eabihf.json # ARM1176JZF-S (ARMv6K + VFPv2 hard-float) target spec
+│   └── armv6k-none-eabihf.json     # ARM1176JZF-S (ARMv6K + VFPv2 hard-float) target spec
 ├── crates/
-│   ├── hal/                    # Pure no_std traits: UartDevice, ClockSource, RngSource, FramebufferDevice, NetDevice
-│   ├── bcm283x/                # Shared BCM2835/BCM2837 drivers (UART, Timer, Mailbox, double-buffered Framebuffer)
-│   ├── kernel/                 # Coalescing free-list heap allocator + cooperative Actor Scheduler
-│   ├── services/               # TelemetryActor, DisplayActor (splash + live status bar), and ShellActor
-│   ├── arch-arm/               # 32-bit ARMv6K/ARMv7-A boot.s, self-relocator, VFPv2 init & exception vectors
-│   ├── arch-aarch64/           # 64-bit ARMv8-A boot.s (EL2->EL1, secondary core WFE park, NEON, VBAR_EL1)
-│   ├── bsp-rpi-zero/           # BCM2835 BSP (PERIPHERAL_BASE = 0x2000_0000) -> kernel.img
-│   └── bsp-rpi3/               # BCM2837 BSP (PERIPHERAL_BASE = 0x3F00_0000) -> kernel8.img
-├── Makefile                    # Automated multi-board build & QEMU runner
-└── justfile                    # Convenience task aliases
+│   ├── hal/                        # Pure no_std traits: Uart, Clock, Rng, Framebuffer, Net, BlockDevice
+│   ├── gfx/                        # Software 2D rasterizer, 8x16 font, splash.rs & build.rs Lanczos3 pipeline
+│   ├── bcm283x/                    # BCM2835/BCM2837 drivers (UART, Timer, HRNG, Mailbox FB, Arasan EMMC)
+│   ├── kernel/                     # Coalescing free-list heap (per-actor attribution) + Actor Scheduler + IPC
+│   ├── services/                   # Telemetry, Compositor, Net, Storage, Firmware, KlastEdit, KlastBrowser, Shell
+│   ├── arch-arm/                   # 32-bit ARMv6K/ARMv7-A boot.s, self-relocator, VFPv2 init & vectors
+│   ├── arch-aarch64/               # 64-bit ARMv8-A boot.s (EL2->EL1, secondary core WFE park, NEON, VBAR_EL1)
+│   ├── bsp-rpi-zero/               # BCM2835 BSP (PERIPHERAL_BASE = 0x2000_0000) -> kernel.img
+│   └── bsp-rpi3/                   # BCM2837 BSP (PERIPHERAL_BASE = 0x3F00_0000) -> kernel8.img
+├── tools/
+│   ├── fetch_firmware.py           # Downloads or copies brcmfmac43430/43436 SDIO Wi-Fi blobs into /firmware/
+│   ├── mkfat32.py                  # Pure-Python 64 MiB MBR+FAT32 sd.img generator (/welcome.txt, /bookmarks.md)
+│   └── slip_gateway.py             # Host SLIP-over-UART1 DHCPv4/DNS/SNTPv4/HTTP/TLS 1.3 bridge
+├── Makefile                        # Multi-board build, no_std audit, FAT32 sd.img & QEMU runner
+└── justfile                        # Convenience task aliases
 ```
+
+---
 
 ## Building & Running in QEMU
 
-### Build Both Targets (`kernel.img` + `kernel8.img`)
+### 1. Build Both Targets (`kernel.img` + `kernel8.img`)
+
+During `cargo build`, `crates/gfx/build.rs` watches `../../assets/klastos_logo.jpeg` and automatically generates `klastos_logo_256.alpha` and `klastos_logo_96.alpha` in Cargo's `OUT_DIR`:
 
 ```sh
-make build
+make build              # Builds ARMv6 kernel.img (682 KiB) + AArch64 kernel8.img (639 KiB)
+make fetch-firmware     # Optional: populates /firmware/ on sd.img with CYW43430 & CYW43436 blobs
+make check-nostd        # Verifies 100% #![no_std] dependency graph across both targets
 ```
 
-Or build an individual target:
+### 2. Launch Graphical Desktop + UART Shell in QEMU
+
+Immediately after `FramebufferDevice::init()`, KlastOS clears the screen to `#0D1117`, renders the centered **`256×256` Mochi boot splash** with a live subsystem progress bar, and transitions into the `KlastWM` workspace:
 
 ```sh
-make build-rpi-zero     # ARMv6  -> kernel.img
-make build-rpi-zero2    # AArch64 -> kernel8.img
-```
+# 64-bit AArch64 (Pi Zero 2 W / 3B+) with live host SLIP-over-UART1 TCP & TLS 1.3 gateway:
+make run-net-rpi-zero2
 
-### Launch in QEMU (Graphical Framebuffer Window + UART Shell on `stdio`)
+# 32-bit ARMv6 (Pi Zero / Zero W) with live host SLIP-over-UART1 TCP & TLS 1.3 gateway:
+make run-net-rpi-zero
 
-```sh
-# 64-bit AArch64 (Raspberry Pi Zero 2 W / Pi 3B+ on QEMU -M raspi3b):
+# Standalone mode (built-in virtual gateway fallback without host SLIP daemon):
 make run-rpi-zero2
-
-# 32-bit ARMv6 (Raspberry Pi Zero / Zero W on QEMU -M raspi0):
 make run-rpi-zero
 ```
 
-*(Pass `QEMU_DISPLAY="-display none"` for headless UART-only execution.)*
+*(Pass `QEMU_DISPLAY="-display none"` for headless UART-only execution, or press `Ctrl-A` then `X` in the terminal to exit QEMU.)*
 
-Inside the `klastos> ` prompt over `-serial stdio`, try:
-- `help` — list built-in shell commands
-- `actors` — inspect active actors (`telemetry`, `display`, `shell`) and live message queue counters
-- `mem` — inspect coalescing free-list kernel heap usage, peak memory, and fragmentation
-- `uptime` — read 1 MHz System Timer ticks and formatted uptime
-- `ping` — dispatch a typed `Message::Ping` to `TelemetryActor` and measure cooperative round-trip latency in microseconds
-- `echo <text>` — echo arbitrary text back over UART
-- `clear` — clear terminal screen
+### 3. Interactive Commands Inside `klastos> `
 
-*(Press `Ctrl-A` followed by `X` in the terminal to exit QEMU.)*
+- `klastfetch` — render the `96×96` **Mochi** badge (`klastos_logo_96.alpha`) alongside OS, mascot, architecture, board, `KlastWM` geometry, uptime, actor turns, and heap usage
+- `splash` (or `wm splash`) — re-display the full-screen `256×256` **Mochi** boot splash overlay
+- `edit <filename>` — open `KlastEditActor` with Normal/Insert/Command modes and Plan 9 Acme `[ Save | Reload | Exec | Close ]` tag bar
+- `klast [url_or_md_file]` — open `KlastBrowserActor` (defaults to `/bookmarks.md`) over HTTP/TLS 1.3 or FAT32 with tracker stripping, `j`/`k` scrolling, `g <num>` link jumping, `b` back, and `s` Markdown export
+- `ls [path]` / `cat <file>` / `write <file> <text>` / `append <file> <text>` / `cp` / `mv` / `rm` / `mkdir` / `pwd` / `cd` — persistent FAT32 file management via `StorageActor`
+- `fw [status|reload]` — inspect or reload chunked `/firmware/` `CYW43` SDIO blobs via `StorageCmd::ReadBlob`
+- `ps` / `top` / `mem` / `uptime` — inspect actor states, inbox depths, per-actor heap usage, or launch the live 2 Hz `top` dashboard (`q` to exit)
+- `net status` / `net ntp` / `ping [host]` / `fetch <http(s)://...>` — query IPv4/TLS 1.3 state, sync SNTPv4 clock, send ICMPv4 echo, or fetch web pages
+- `wm layout monocle|tiling` (`Ctrl+T`) / `wm focus <id>` (`Ctrl+N`) / `wm close <id>` / `spawn demo` — control `KlastWM` tiling windows
+
+### 4. Booting on Real Raspberry Pi Hardware
+
+Format a microSD card as MBR + FAT32 (`bootfs`), place standard Raspberry Pi firmware (`bootcode.bin`, `start.elf`, `fixup.dat`) alongside either `kernel.img` (**Pi Zero / Zero W**) or `kernel8.img` (**Pi Zero 2 W / Pi 3B+**, with `arm_64bit=1` in `config.txt`), and optionally copy `/welcome.txt`, `/bookmarks.md`, and `/firmware/brcmfmac4343*-sdio.{bin,txt}` to the root directory.
+
+---
+
+## GitHub Pages Landing Page
+
+A zero-dependency static landing page lives in [`docs/`](docs/index.html) and works out-of-the-box with both GitHub Pages deployment modes:
+1. **GitHub Actions (Automatic):** [`.github/workflows/pages.yml`](.github/workflows/pages.yml) deploys `./docs` whenever changes land on `main` (set *Settings -> Pages -> Source* to **GitHub Actions**).
+2. **Branch `/docs` Folder:** Set *Settings -> Pages -> Source* to **Deploy from a branch (`main` / `/docs`)**; [`docs/.nojekyll`](docs/.nojekyll) ensures assets are served untouched.
+
+To preview the landing page locally:
+
+```sh
+python3 -m http.server 8000 -d docs
+```
+
+---
 
 ## License
 
-Copyright (C) 2026 KlastOS Contributors.
-Licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).
+Copyright (C) 2026 KlastOS Contributors.  
+KlastOS, its source code, and the **Mochi** mascot artwork (`assets/klastos_logo.jpeg`, banners, and wallpapers) are licensed under the [GNU General Public License v3.0](LICENSE) (`GPL-3.0-only`).

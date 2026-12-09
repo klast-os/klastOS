@@ -11,10 +11,9 @@
 
 use core::fmt::{self, Write as _};
 
+use klastos_gfx::{FONT_HEIGHT, FONT_WIDTH, glyph_8x16};
 use klastos_hal::{Color, FramebufferDevice, FramebufferInfo};
 use klastos_kernel::{Actor, Context, Message};
-
-use crate::font::{FONT_HEIGHT, FONT_WIDTH, glyph_8x16};
 
 /// Canonical directory name registered by [`DisplayActor`].
 pub const DISPLAY_ACTOR_NAME: &str = "display";
@@ -554,7 +553,30 @@ impl<F: FramebufferDevice> Actor for DisplayActor<F> {
             | Message::Pong { .. }
             | Message::QueryTelemetry { .. }
             | Message::TelemetryResponse { .. }
-            | Message::KernelStatsSnapshot { .. } => {}
+            | Message::KernelStatsSnapshot { .. }
+            | Message::CreateWindow { .. }
+            | Message::SetWindowTitle { .. }
+            | Message::WindowCreated { .. }
+            | Message::WindowResized { .. }
+            | Message::WindowClosed { .. }
+            | Message::SubmitDrawList { .. }
+            | Message::WmCommand { .. }
+            | Message::WmResponse { .. }
+            | Message::NetQueryStatus { .. }
+            | Message::NetStatusResponse(_)
+            | Message::NetSetEpoch { .. }
+            | Message::NetSyncNtp { .. }
+            | Message::NetIcmpPing { .. }
+            | Message::NetCommandResponse { .. }
+            | Message::HttpFetchRequest { .. }
+            | Message::HttpFetchResponse { .. }
+            | Message::StorageRequest { .. }
+            | Message::StorageResponse(_)
+            | Message::StoragePumpBlob
+            | Message::FirmwareQueryStatus { .. }
+            | Message::FirmwareReload { .. }
+            | Message::FirmwareStatusResponse(_)
+            | _ => {}
         }
     }
 }

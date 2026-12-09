@@ -1,0 +1,103 @@
+# Chapter 4: `KlastWM` Compositor & Graphical Applications
+
+## 4.1 Zero-X11/Wayland Declarative Graphics Architecture
+
+Traditional graphical desktops layer an application toolkit atop Wayland or X11 sockets, shared-memory pixel buffers (`shm_open`), kernel DRM/KMS drivers, and GPU shader pipelines—easily exceeding ten million lines of code before drawing a single rectangle.
+
+KlastOS achieves a crisp, tear-free `1024 × 768` (`32 bpp`) graphical workspace in a few thousand lines of `#![forbid(unsafe_code)]` Rust through **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`) and **`klastos-gfx`**:
+
+1. **Retained Declarative `DrawList` IPC:** Application actors (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ScriptActor`, `DemoMonitorActor`) never touch framebuffer memory or allocate megabyte per-window bitmaps. Instead, each window owner builds a lightweight `DrawList` (`Vec<DrawCommand>`) using window-local `(0, 0)` coordinates and sends `Message::SubmitDrawList { window_id, draw_list }` to `CompositorActor`.
+2. **Seven Vector & Glyph `DrawCommand` Primitives (`crates/kernel/src/actor.rs`):**
+   - `DrawCommand::Clear { color: u32 }` — Fills the window's content viewport with `0x00RRGGBB`.
+   - `DrawCommand::FillRect { rect: Rect, color: u32 }` — Draws a clipped solid rectangle.
+   - `DrawCommand::DrawBorder { rect: Rect, color: u32 }` — Draws a 1-pixel or framed outline.
+   - `DrawCommand::DrawText { x: u32, y: u32, text: String, fg: u32, bg: Option<u32> }` — Renders UTF-8 text using KlastOS's built-in **`8 × 16` monospace bitmap font** (covering printable ASCII, single & double Unicode box-drawing `U+2500..U+256C`, all 256 ISO 11548-1 Unicode Braille patterns `U+2800..=U+28FF`, Romanian diacritics `ă, â, î, ș, ț`, and math symbols).
+   - `DrawCommand::DrawLogo96 { x: u32, y: u32, fg: u32 }` — Alpha-blends the `96 × 96` Mochi mascot mask (`klastos_logo_96.alpha`) against the underlying surface color.
+   - `DrawCommand::DrawLine { x0, y0, x1, y1, color }` & `DrawCommand::DrawCircle { cx, cy, radius, color }` — Integer Bresenham line and Midpoint circle rasterizers used by KlastScript's geometry engine.
+3. **Hardware Page-Flipped Double Buffering:** Whenever any window submits a new `DrawList`, changes focus, or updates status telemetry, `CompositorActor` marks the frame dirty, rasterizes visible windows onto the hidden back page of VideoCore IV's `1024 × 1536` virtual framebuffer (`pixels_u32_mut()`), and calls `FramebufferDevice::present()` (`TAG_SET_VIRT_OFFSET = 0x0004_8009`) on the next `40 Hz` tick—eliminating all tearing or flicker.
+
+---
+
+## 4.2 Tiling (Master-Stack) vs. Monocle Layouts & Status Bar Telemetry
+
+`KlastWM` is inspired by classic keyboard-driven tiling window managers (`dwm`, `rio`, and Plan 9's *Acme*): windows arrange themselves automatically without overlapping title-bar drag clutter.
+
+```text
++--------------------------------------------------------------------------+
+|  1:klast   []= TILING   *1:shell   2:KlastEdit   AArch64 | Heap | Uptime | <- 26px Bar
++----------------------------------------+---------------------------------+
+| > [#1] shell - KlastOS Terminal  FOCUS | [#2] KlastEdit - /hello.ks      |
+|----------------------------------------|---------------------------------|
+| klastos> run /examples/en/geometry.ks  | /hello.ks [ Save|Reload|Exec ]  |
+|                                        |---------------------------------|
+|        56% Master Pane                 |   1 | -- KlastScript Demo       |
+|        (windows[0])                    |   2 | print("Hello, Mochi!")    |
+|                                        +---------------------------------+
+|                                        | [#3] klast - /bookmarks.md      |
+|                                        |---------------------------------|
+|                                        |        44% Vertical Stack       |
+|                                        |        (windows[1..N])          |
++----------------------------------------+---------------------------------+
+```
+
+### Layout Modes (`WmLayoutMode`)
+
+- **`WmLayoutMode::Tiling` (Master-Stack — Default):**
+  - With **1 window open**, that window occupies 100% of the workspace (`6 px` outer margin, `1012 × 730` pixels on `1024 × 768`).
+  - With **$N \ge 2$ windows open**, `klastos_gfx::layout` splits the workspace horizontally at a **`56% : 44%`** ratio (`split_h_ratio(56, 100, 6)`): `windows[0]` occupies the left Master column, while `windows[1..N]` divide the right Stack column evenly with `6 px` inner gaps. Every resize automatically notifies affected owners via `Message::WindowResized { window_id, content_width, content_height, focused }` so editors and browsers reflow text columns dynamically.
+- **`WmLayoutMode::Monocle` (Fullscreen Focus):**
+  - The currently focused window expands to 100% of the workspace while background windows remain alive and selectable via window-focus cycling (`[M] MONOCLE (N)` badge in the top bar).
+
+### Top Status Bar Telemetry (`26 px`)
+
+- **Left Cluster:** Workspace tag (`1:klast`), active layout pill (`[]= TILING` or `[M] MONOCLE (N)`), and per-window tabs (`*1:shell`, `2:KlastEdit`, `3:klast` — active window marked with `*` and a `#38BDF8` cyan underline).
+- **Right Cluster:** Refreshed at `2 Hz` (`20` ticks) and on every second rollover, displaying `<ARCH> │ Heap <used>/<total> KiB │ Up HH:MM:SS`.
+
+---
+
+## 4.3 Input Routing & Global Window Manager Shortcuts
+
+All keyboard bytes (`Message::SerialRx(u8)` from UART0 or USB HID keyboard translation) enter **`CompositorActor`** first. `CompositorActor` checks for global window-management chords before forwarding remaining bytes exclusively to the **currently focused window's owner actor**:
+
+| Active Binding (`v0.1.0`) | CLI Equivalent | Desktop / USB HID Alias Convention | Action |
+| :--- | :--- | :--- | :--- |
+| **`Ctrl+T`** (`0x14`) | `wm layout toggle` | `Alt+M` *(ESC+`m`)* | Toggles between **Master-Stack Tiling** (`[]=`) and **Monocle** (`[M]`) layouts. |
+| **`Ctrl+N`** (`0x0E`) | `wm focus next` | `Alt+Tab` | Cycles keyboard focus to the next open window and raises it in Monocle mode. |
+| — | `wm focus <id>` | `Alt+Enter` *(promote/focus)* | Focuses a specific `WindowId` (e.g., `wm focus 1` returns to primary shell). |
+| **`q`** / **`Ctrl+Q`** *(in app)* | `wm close <id>` | `Alt+Q` | Closes window `<id>` (`WindowId(1)` primary shell is protected against accidental closure). |
+| — | `wm splash` / `splash` | — | Re-displays the centered `256 × 256` Mochi Midnight Boot Splash overlay until next keypress. |
+
+> **Why `Ctrl+T` and `Ctrl+N` Are Primary in `v0.1.0`:** Over raw 3-wire serial UART links (such as `make run` in macOS Terminal, `picocom`, or `minicom`), host terminal emulators frequently intercept `Alt+Tab` or `Alt+Enter` at the host OS level before bytes ever reach the serial wire. Single-byte ASCII control chords (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`) work reliably across every serial cable, SSH session, QEMU console, and direct USB HID keyboard alike.
+
+---
+
+## 4.4 User Guide: `KlastEdit` Modal Text & Code Editor
+
+Launched via **`edit <filepath>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, actor name `"edit"`) combines **Vi-style modal keyboard speed** with **Rob Pike's Plan 9 *Acme* command tag bar**, running in pure `#![no_std]` Rust with line numbers, dirty-buffer protection, and direct FAT32 persistence via `StorageActor`.
+
+### The Four Editor Modes
+
+1. **`NORMAL` Mode (Default on Open):** Navigation, line operations, entering commands (`:`), or jumping to the Acme tag bar (`Tab`).
+2. **`INSERT` Mode:** Direct text entry (`0x20..=0x7E`, `Enter` splits lines, `Backspace` joins lines, `Tab` inserts 4 spaces). Press **`Esc`** (`40 ms` disambiguation window `ESC_DISAMBIG_US`) to return to `NORMAL` mode.
+3. **`COMMAND` Mode (`:`):** Bottom prompt for `:w`, `:wq`, `:q`, `:q!`, `:e!`, `:<line_num>`, and `:exec <verb>`.
+4. **`ACME TAG` Mode (`Tab` from `NORMAL`):** Highlights the top `[ Save | Reload | Exec | Close ]` bar so buttons can be triggered purely from the keyboard (`Tab` / `h` / `l` / Left / Right to select, `Enter` or `Space` to execute, `Esc` to return to buffer).
+
+### Complete `KlastEdit` Keybinding & Command Table
+
+| Mode | Key / Command | Effect |
+| :--- | :--- | :--- |
+| **Any Mode** | **`Ctrl+S`** / **`Ctrl+R`** | **Save** buffer to FAT32 immediately / **Reload** buffer from disk (`StorageActor`). |
+| **Any Mode** | **`Ctrl+E`** / **`Ctrl+Q`** | **Exec** Acme verb on current line (default `wc`) / **Close** editor (warns once if unsaved `*`). |
+| **Normal** | `h` `j` `k` `l` / Arrows | Move cursor Left, Down, Up, Right. |
+| **Normal** | `0` / `$` / `Home` / `End` | Jump to start (`col 0`) or end of current line. |
+| **Normal** | `gg` / `G` / `PgUp` / `PgDn` | Jump to first line, last line, or scroll viewport by one page. |
+| **Normal** | `i` / `I` / `a` / `A` | Enter `INSERT` mode at cursor, line start, after cursor, or line end. |
+| **Normal** | `o` / `O` | Open a new blank line below (`o`) or above (`O`) and enter `INSERT` mode. |
+| **Normal** | `x` / `Delete` / `dd` | Delete character under cursor (`x`) or delete entire current line (`dd`). |
+| **Normal** | `Tab` | Focus the top **Plan 9 Acme Tag Bar** (`[ Save \| Reload \| Exec \| Close ]`). |
+| **Command** | `:w [path]` / `:wq` | Write buffer to FAT32 (optionally to a new `path`); `:wq` (or `:x`) writes and closes. |
+| **Command** | `:q` / `:q!` / `:e!` | Close window (`:q!` discards unsaved edits); `:e!` reloads file from FAT32 disk. |
+| **Command** | `:<number>` | Jump directly to 1-based line `<number>` (e.g., `:42`). |
+| **Command** | `:exec <verb>` | Runs built-in Acme buffer/WM verbs: **`wc`** (line/word/byte stats), **`sort`** (lexicographical line sort), **`trim`** (strip trailing whitespace), **`upper`** / **`lower`** (transform current line case), or **`toggle`** (toggle `KlastWM` tiling/monocle layout). |
+
+> **Acme Contextual `Exec` Trick:** If the cursor sits on a line inside your document containing a recognized Acme verb (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload`, or `Close`) and you press **`Ctrl+E`** (or trigger `[ Exec ]` in the top tag bar), `KlastEdit` executes that verb directly—bringing Plan 9's "text as interface" workflow to bare-metal Raspberry Pi!

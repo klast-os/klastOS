@@ -18,9 +18,12 @@
 #![no_std]
 #![deny(missing_docs)]
 
+pub mod emmc;
 pub mod framebuffer;
+pub mod gpio;
 pub mod mailbox;
 pub mod mmio;
+pub mod rng;
 pub mod timer;
 pub mod uart;
 
@@ -30,7 +33,10 @@ pub const BCM2835_PERIPHERAL_BASE: usize = 0x2000_0000;
 /// Peripheral MMIO base address on BCM2836/BCM2837 (Raspberry Pi Zero 2 W / 2B / 3B / 3B+).
 pub const BCM2837_PERIPHERAL_BASE: usize = 0x3F00_0000;
 
+pub use emmc::Bcm283xEmmc;
 pub use framebuffer::{Bcm283xFramebuffer, DEFAULT_FB_HEIGHT, DEFAULT_FB_WIDTH};
+pub use gpio::{BCM283X_MAX_PINS, Bcm283xGpio, MockGpioDevice};
 pub use mailbox::{MBOX_CH_PROP, Mailbox, PropertyBuffer};
+pub use rng::Bcm283xRng;
 pub use timer::{BCM283X_SYSTIMER_HZ, SystemTimer};
 pub use uart::{MiniUart, Pl011Uart};

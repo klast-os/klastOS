@@ -1,0 +1,133 @@
+# Capitolul 2: Platforme hardware, secvența de boot și instalarea
+
+## 2.1 Platforme hardware suportate și matricea de portabilitate
+
+KlastOS separă codul de inițializare al procesorului (`crates/arch-*`), driverele perifericelor SoC (`crates/bcm283x`) și configurarea plăcii (`crates/bsp-*`), astfel încât același nucleu și aceleași servicii de actori se compilează neschimbate pe arhitecturi de 32 și 64 de biți:
+
+| Platformă / Placă | SoC și Nucleu CPU | Tripletă Target Rust | Imagine Kernel și Adresă | Bază MMIO | Stare |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Raspberry Pi Zero / Zero W / Pi 1** | Broadcom **BCM2835**, ARM1176JZF-S (`1 GHz`, ARMv6K + VFPv2) | `targets/armv6k-none-eabihf.json` | `kernel.img` @ `0x0000_8000` | `0x2000_0000` | **Suport Tier 1** (Hardware și QEMU `-M raspi0`) |
+| **Raspberry Pi Zero 2 W / Pi 3 B+** | Broadcom **BCM2837**, Quad Cortex-A53 (`64 biți` ARMv8-A + NEON) | `aarch64-unknown-none` | `kernel8.img` @ `0x0008_0000` | `0x3F00_0000` | **Suport Tier 1** (Hardware și QEMU `-M raspi3b`) |
+| **Milk-V Duo S / QEMU `virt` (RISC-V)** | Sophgo **SG2000** (C906 `64 biți` RV64GC) / Generic Virt | `riscv64gc-unknown-none-elf` (`-C code-model=medany`) | `Image` @ `0x8020_0000` | DTB Placă | **Țintă de Portabilitate** (`.cargo/config.toml` și HAL pregătite) |
+
+### Unificarea BCM2835 și BCM2837 prin generice `const BASE: usize`
+
+Toate driverele din `crates/bcm283x` sunt parametrizate la compilare prin adresa de bază MMIO (`Pl011Uart<const BASE: usize>`, `SystemTimer<const BASE: usize>`, `Bcm283xEmmc<const BASE: usize>`, `Bcm283xGpio<const BASE: usize>`, `Bcm283xRng<const BASE: usize>`, `Mailbox<const BASE: usize>`). Comutarea între `BCM2835_PERIPHERAL_BASE` (`0x2000_0000`) și `BCM2837_PERIPHERAL_BASE` (`0x3F00_0000`) nu introduce niciun cost la rulare și aplică bariere arhitecturale de memorie (`mmio::peripheral_barrier()` — CP15 `DMB` pe ARMv6 și `dmb sy` pe AArch64) la trecerea între periferice diferite, conform manualului Broadcom BCM2835/2837.
+
+### Stratul de portabilitate RISC-V (`RV64GC`)
+
+Fișierul `.cargo/config.toml` preconfigurează ținta `[target.riscv64gc-unknown-none-elf]` (`-C code-model=medany`), iar `ShellActor` (`klastfetch`) include deja identificarea arhitecturii RV64GC. Portarea pe plăci RISC-V precum **Milk-V Duo S** sau emulatorul QEMU `-M virt` nu necesită nicio modificare în `klastos-kernel`, `klastos-gfx`, `klastos-klastscript` sau `klastos-services` — ci doar adăugarea pachetului `crates/arch-riscv64` și conectarea trăsăturilor `ClockSource` la registrul `mtime`, `UartDevice` la UART 16550A și `BlockDevice` la controlerul SDHCI / VirtIO-Blk.
+
+---
+
+## 2.2 Secvența detaliată de pornire Bare-Metal (Boot Sequence)
+
+Spre deosebire de PC-urile clasice care pornesc prin BIOS/UEFI direct pe procesorul central, plăcile Raspberry Pi cu cip Broadcom BCM283x pornesc **mai întâi procesorul grafic VideoCore IV**:
+
+```text
+ [ Alimentare 5V ]
+      |
+      v
+ 1. ROM intern VideoCore IV   ---> Citește partiția 1 FAT32 de pe cardul microSD
+      |
+      v
+ 2. bootcode.bin + start.elf  ---> Inițializează memoria SDRAM, citește config.txt,
+      |                            încarcă kernel.img (0x8000) sau kernel8.img (0x80000)
+      |                            și eliberează nucleul ARM 0 din starea de reset
+      v
+ 3. arch-*/src/boot.s (_start)---> Maschează IRQ/FIQ, parchează nucleele 1..3 (wfe),
+      |                            coboară EL3/EL2 -> EL1h (AArch64) sau SVC (ARMv6),
+      |                            rulează auto-relocatorul PIC, activează VFPv2 / NEON,
+      |                            setează vectorii VBAR, stiva de 128 KiB și curăță .bss
+      v
+ 4. kmain (bsp-rpi-*/main.rs) ---> Inițializează FreeListAllocator de 16 MiB (KERNEL_HEAP),
+      |                            pornește PL011 UART0 (115200 8N1) și SystemTimer (1 MHz),
+      |                            alocă Framebuffer-ul dublu VideoCore IV 1024x768x32bpp
+      v
+ 5. Ecranul de Boot Mochi     ---> Afișează sprite-ul Mochi 256x256 + bara de progres în 5 pași
+      |                            în timp ce inițializează EMMC, FAT32, RNG, SLIP și GPIO
+      v
+ 6. Lansare Actori & Bucla    ---> Creează Actorii #0..#6 și intră în poll_io_and_step()
+```
+
+### Detalii esențiale ale inițializării la nivel jos
+
+1. **Tranziția nivelurilor de privilegiu (Exception Levels):**
+   - **AArch64 (`crates/arch-aarch64/src/boot.s`):** Maschează întreruperile `DAIF` (`msr daifset, #0xf`), verifică `mpidr_el1 & 0xff` pentru a opri nucleele secundare Cortex-A53 (`1..3`) într-o buclă `wfe` cu consum redus, coboară controlat din `EL3` în `EL2` (`SCR_EL3 = 0x05b1`) și din `EL2` în **`EL1h`** (`HCR_EL2.RW = 1 << 31`, `CNTHCTL_EL2 |= 0x3`, `SPSR_EL2 = 0x03c5`, `eret`). Activează unitatea vectorială FP/NEON (`CPACR_EL1.FPEN = 3 << 20`), încarcă tabela `_exception_vectors` (aliniată la 2.048 octeți) în `VBAR_EL1`, aduce la zero secțiunea `.bss` cu instrucțiuni `stp xzr, xzr` pe 16 octeți și apelează `kmain`.
+   - **ARMv6 (`crates/arch-arm/src/boot.s`):** Maschează IRQ/FIQ (`cpsid if`), asigură modul `SVC` (`0x13`), rulează un **auto-relocator independent de poziție** (astfel încât `kernel.img` pornește identic atât la `0x0000_8000` pe hardware real, cât și la `0x0001_0000` sub QEMU `-M raspi0`, golind D-cache și invalidând I-cache), activează coprocesorul matematic **VFPv2** (`CPACR` `0x00F0_0000`, `FPEXC.EN = 0x4000_0000`), setează stiva `__stack_top` (`128 KiB`), curăță `.bss` și sare în `kmain`.
+2. **Framebuffer-ul VideoCore IV și ecranul de pornire Mochi (`crates/bcm283x/src/framebuffer.rs` & `crates/gfx/src/splash.rs`):**
+   - `Bcm283xFramebuffer` transmite o structură `PropertyBuffer` aliniată la 16 octeți pe canalul `8` al Mailbox-ului VideoCore (`MBOX_CH_PROP`), solicitând rezoluția fizică `1024 × 768` cu înălțimea virtuală `1024 × 1536` (`2 × 768` pagini pentru comutare hardware fără rupere de cadru prin `TAG_SET_VIRT_OFFSET = 0x0004_8009`) la `32 bpp` (`Xrgb8888` / `Xbgr8888`) și mascând adresa de magistrală VideoCore prin `& 0x3FFF_FFFF`.
+   - La compilare, scriptul `crates/gfx/build.rs` redimensionează `assets/klastos_logo.jpeg` cu filtrare Lanczos3 în `klastos_logo_256_midnight.rgb`, `klastos_logo_256.alpha` și `klastos_logo_96.alpha`. În timpul pornirii, `present_boot_splash_step` îl desenează pe Mochi centrat pe paleta *Midnight Microkernel* (`#0D1117` fundal, `#F0F6FC` contur, `#38BDF8` bară de progres) de-a lungul celor 5 etape de inițializare.
+3. **Ordinea deterministă de lansare a actorilor (`ActorId(0)..ActorId(6)`):**
+   - `ActorId(0)` `TelemetryActor` (`"telemetry"`) $\rightarrow$ `ActorId(1)` `StorageActor` (`"storage"`) $\rightarrow$ `ActorId(2)` `WifiBootstrapActor` (`"wifi-fw"`) $\rightarrow$ `ActorId(3)` `NetActor` (`"net"`) $\rightarrow$ `ActorId(4)` `GpioActor` (`"gpio"`) $\rightarrow$ `ActorId(5)` `CompositorActor` (`"compositor"`) $\rightarrow$ `ActorId(6)` `ShellActor` (`"shell"`).
+
+---
+
+## 2.3 Compilarea din surse și pregătirea cardului microSD
+
+### Unelte necesare pe mașina gazdă (macOS și Linux)
+
+- **Toolchain Rust** cu componenta `rust-src` (pentru `-Z build-std=core,alloc`), linkerul **LLVM `ld.lld`** și **`llvm-objcopy`**, **Python 3.9+** și **QEMU** (`qemu-system-arm` și `qemu-system-aarch64`):
+  ```bash
+  # macOS (Homebrew)
+  brew install rust lld llvm qemu python3 typst
+  ```
+
+### Compilarea ambelor nuclee și generarea imaginii FAT32 de 64 MiB
+
+```bash
+# Construiește ARMv6 (kernel.img), AArch64 (kernel8.img) și imaginea MBR+FAT32 sd.img
+make build
+
+# Opțional: Descarcă și integrează firmware-ul Wi-Fi CYW43430 & CYW43436 în ./firmware/ și sd.img
+make fetch-firmware
+```
+
+Comanda `make build` generează trei fișiere în rădăcina proiectului:
+- `kernel.img` (~833 KiB) — binarul ARMv6K 32-biți hard-float pentru **Raspberry Pi Zero / Zero W**.
+- `kernel8.img` (~775 KiB) — binarul AArch64 64-biți pentru **Raspberry Pi Zero 2 W / Pi 3 B+**.
+- `sd.img` (64 MiB) — imaginea MBR + FAT32 pre-populată cu `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (exemple în engleză), `/examples/ro/*.ks` (exemple în română), `/manual/*`, `/os-manual/*` și `/firmware/*`.
+
+### Instalarea pas cu pas pe un card microSD fizic
+
+1. Formatați un card microSD (2 GB–32 GB) cu tabelă de partiții **MBR și sistem de fișiere FAT32** (`MS-DOS (FAT32)` în Disk Utility pe macOS sau `mkfs.vfat -F 32` pe Linux).
+2. Copiați în rădăcina cardului fișierele oficiale de boot ale GPU-ului Raspberry Pi:
+   - `bootcode.bin`, `start.elf` și `fixup.dat` (din depozitul oficial `raspberrypi/firmware`, directorul `boot/`).
+3. Copiați `kernel.img` (pentru Pi Zero / Zero W) **și/sau** `kernel8.img` (pentru Pi Zero 2 W / Pi 3 B+) în rădăcina cardului, alături de directoarele `/examples/`, `/manual/`, `/os-manual/`, `/bookmarks.md` și `/firmware/` (`brcmfmac43430-sdio.{bin,txt}` și `brcmfmac43436-sdio.{bin,txt}`).
+4. Creați fișierul **`config.txt`** în rădăcina cardului microSD:
+   ```ini
+   # config.txt pentru KlastOS Bare-Metal pe Raspberry Pi
+   enable_uart=1
+   core_freq=250
+   hdmi_force_hotplug=1
+   hdmi_group=2
+   hdmi_mode=16          # 1024x768 @ 60 Hz
+   framebuffer_width=1024
+   framebuffer_height=768
+   framebuffer_depth=32
+   # Selectat automat de start.elf, sau fixat explicit:
+   # arm_64bit=1         # Încarcă kernel8.img pe Pi Zero 2 W / Pi 3B+
+   ```
+5. *(Fișiere opționale de configurare pentru serviciile Wi-Fi și E-mail din Milestone 7)*: Puteți adăuga în rădăcină `/wifi.conf` și `/mail.conf` (schemele complete sunt documentate în Capitolul 5 și în Anexă).
+
+---
+
+## 2.4 Conectivitate de rețea (SLIP și USB `CDC-ECM`) și rularea în QEMU
+
+### Pornirea KlastOS în emulatorul QEMU
+
+```bash
+# Emulare AArch64 pe 64 de biți (Pi Zero 2 W / Pi 3B+) cu fereastră grafică + consolă serială
+make run-rpi-zero2
+
+# Emulare ARMv6 pe 32 de biți (Pi Zero / Zero W)
+make run-rpi-zero
+
+# Pornire cu punte Internet reală și TLS 1.3 prin tools/slip_gateway.py pe UART1
+make run-net-rpi-zero2
+```
+
+### Puntea serială SLIP și modul USB Ethernet Gadget (`CDC-ECM`)
+
+- **Transportul SLIP activ (`v0.1.0` integrat):** `NetActor` utilizează `SlipNetDevice` peste `MiniUart` (`UART1`) la `115.200 8N1` (`MAC 02:4b:4c:53:54:01`, IPv4 `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`). Împreună cu puntea gazdă `python3 tools/slip_gateway.py`, KlastOS efectuează rezoluții DNS reale, sincronizare de ceas SNTPv4, ping ICMP, cereri HTTP/1.1 și conexiuni criptate **TLS 1.3** (`klast https://en.wikipedia.org/wiki/Microkernel`). Chiar și fără cablu conectat, `SlipNetDevice` include un portal virtual intern care răspunde pentru domeniul `klastos.host` pe HTTP și TLS 1.3!
+- **USB Ethernet Gadget (`CDC-ECM` peste controlerul Synopsys DWC2 OTG):** Deoarece `NetActor<D: NetDevice, R, C>` este complet generic peste trăsătura `klastos_hal::NetDevice`, conectarea portului micro-USB de date al plăcii Raspberry Pi Zero la un laptop macOS sau Linux (printr-un driver `NetDevice` `CDC-ECM`) expune o placă de rețea Ethernet virtuală standard (`usb0` pe Linux, `enX` pe macOS). Activând partajarea conexiunii (*Internet Sharing* pe macOS sau `ipv4.method shared` în NetworkManager pe Linux), KlastOS obține automat adresă IPv4 și ora exactă prin DHCPv4 și SNTPv4.

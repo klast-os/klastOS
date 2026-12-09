@@ -1,0 +1,9 @@
+[package]
+name = "klastos-gfx"
+description = "Zero-dependency no_std 2D software rasterizer, layout geometry, and 8x16 ASCII/box-drawing bitmap font for KlastOS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]

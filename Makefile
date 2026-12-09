@@ -34,7 +34,10 @@ QEMU_AARCH64       ?= qemu-system-aarch64
 # showing the VideoCore IV framebuffer alongside `-serial stdio`. Pass `QEMU_DISPLAY="-display none"`
 # for headless runs.
 QEMU_DISPLAY       ?=
-QEMU_COMMON_FLAGS  ?= -serial stdio $(QEMU_DISPLAY) -no-reboot
+SD_IMG             ?= sd.img
+FIRMWARE_DIR       ?= firmware
+QEMU_SD_FLAGS      ?= -sd $(SD_IMG)
+QEMU_COMMON_FLAGS  ?= -serial stdio $(QEMU_DISPLAY) $(QEMU_SD_FLAGS) -no-reboot
 
 # Detect sysroot and host triple for bundled Rust/LLVM tools and vendored rust-src
 SYSROOT            := $(shell rustc --print sysroot)
@@ -85,23 +88,49 @@ else
     OBJDUMP        := objdump
 endif
 
-# Use bundled rust-src vendor directory if present so builds succeed 100% offline
-ifneq ($(wildcard $(RUST_SRC_VENDOR)),)
-    VENDOR_FLAGS   := --offline \
-        --config 'source.crates-io.replace-with="rust-src-vendor"' \
-        --config 'source.rust-src-vendor.directory="$(RUST_SRC_VENDOR)"'
-else
-    VENDOR_FLAGS   :=
-endif
+# Build offline using local Cargo cache + bundled rust-src library
+OFFLINE_FLAG       ?= --offline
+VENDOR_FLAGS       := $(OFFLINE_FLAG)
 
-.PHONY: all build \
-        rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
-        rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
-        run run-elf disasm check-nostd clean
+SLIP_PIPE          ?= /tmp/klastos_slip
+
+.PHONY: all build sd-img manual-pdf os-manual-pdf all-docs test-examples fetch-firmware fetch-firmware-synthetic \
+        rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-net-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
+        rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-net-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
+        run run-net run-elf disasm check-nostd clean
 
 all: build
 
-build: build-rpi-zero build-rpi-zero2
+build: build-rpi-zero build-rpi-zero2 $(SD_IMG)
+
+$(SD_IMG):
+	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
+
+sd-img:
+	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
+
+manual-pdf:
+	bash tools/build_manual_pdf.sh --kids
+
+os-manual-pdf:
+	bash tools/build_manual_pdf.sh --os
+
+all-docs:
+	bash tools/build_manual_pdf.sh --all
+	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
+
+# Host-side check that every examples/en/*.ks and examples/ro/*.ks parses and both sets match.
+# Runs cargo from outside the repo so the bare-metal defaults in .cargo/config.toml
+# (custom JSON target + build-std) do not apply to this host test.
+test-examples:
+	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klastos-klastscript $(VENDOR_FLAGS) \
+		--target-dir $(CURDIR)/target/host-tests --test examples_parse
+
+fetch-firmware:
+	python3 tools/fetch_firmware.py --dest-dir $(FIRMWARE_DIR) --sd-img $(SD_IMG)
+
+fetch-firmware-synthetic:
+	python3 tools/fetch_firmware.py --synthetic --dest-dir $(FIRMWARE_DIR) --sd-img $(SD_IMG)
 
 # ==============================================================================
 # Raspberry Pi Zero / Zero W (ARMv6K, BCM2835, QEMU `-M raspi0`)
@@ -117,15 +146,22 @@ build-rpi-zero: $(RPI_ZERO_IMG)
 
 rpi-zero: build-rpi-zero
 
-run-rpi-zero: $(RPI_ZERO_IMG)
-	@echo "==> Launching KlastOS ARMv6 in QEMU (-M raspi0) with VideoCore FB + UART0 (-serial stdio)..."
+run-rpi-zero: $(RPI_ZERO_IMG) $(SD_IMG)
+	@echo "==> Launching KlastOS ARMv6 in QEMU (-M raspi0) with VideoCore FB + FAT32 SD ($(SD_IMG)) + UART0..."
 	@echo "==> Tip: Press Ctrl-A then X in terminal (or close QEMU window) to exit."
 	$(QEMU_ARM) -M raspi0 $(QEMU_COMMON_FLAGS) -kernel $(RPI_ZERO_IMG)
 
-run-elf-rpi-zero: elf-rpi-zero
+run-net-rpi-zero: $(RPI_ZERO_IMG) $(SD_IMG)
+	@rm -f $(SLIP_PIPE).in $(SLIP_PIPE).out
+	@mkfifo $(SLIP_PIPE).in $(SLIP_PIPE).out
+	@python3 tools/slip_gateway.py --pipe $(SLIP_PIPE) & GW_PID=$$!; \
+	trap "kill $$GW_PID 2>/dev/null || true; rm -f $(SLIP_PIPE).in $(SLIP_PIPE).out" EXIT INT TERM; \
+	$(QEMU_ARM) -M raspi0 $(QEMU_COMMON_FLAGS) -serial pipe:$(SLIP_PIPE) -kernel $(RPI_ZERO_IMG)
+
+run-elf-rpi-zero: elf-rpi-zero $(SD_IMG)
 	$(QEMU_ARM) -M raspi0 $(QEMU_COMMON_FLAGS) -kernel $(RPI_ZERO_ELF)
 
-run-raspi1ap: $(RPI_ZERO_IMG)
+run-raspi1ap: $(RPI_ZERO_IMG) $(SD_IMG)
 	$(QEMU_ARM) -M raspi1ap $(QEMU_COMMON_FLAGS) -kernel $(RPI_ZERO_IMG)
 
 disasm-rpi-zero: elf-rpi-zero
@@ -146,12 +182,19 @@ build-rpi-zero2: $(RPI_ZERO2_IMG)
 
 rpi-zero2: build-rpi-zero2
 
-run-rpi-zero2: $(RPI_ZERO2_IMG)
-	@echo "==> Launching KlastOS AArch64 in QEMU (-M raspi3b) with VideoCore FB + UART0 (-serial stdio)..."
+run-rpi-zero2: $(RPI_ZERO2_IMG) $(SD_IMG)
+	@echo "==> Launching KlastOS AArch64 in QEMU (-M raspi3b) with VideoCore FB + FAT32 SD ($(SD_IMG)) + UART0..."
 	@echo "==> Tip: Press Ctrl-A then X in terminal (or close QEMU window) to exit."
 	$(QEMU_AARCH64) -M raspi3b $(QEMU_COMMON_FLAGS) -kernel $(RPI_ZERO2_IMG)
 
-run-elf-rpi-zero2: elf-rpi-zero2
+run-net-rpi-zero2: $(RPI_ZERO2_IMG) $(SD_IMG)
+	@rm -f $(SLIP_PIPE).in $(SLIP_PIPE).out
+	@mkfifo $(SLIP_PIPE).in $(SLIP_PIPE).out
+	@python3 tools/slip_gateway.py --pipe $(SLIP_PIPE) & GW_PID=$$!; \
+	trap "kill $$GW_PID 2>/dev/null || true; rm -f $(SLIP_PIPE).in $(SLIP_PIPE).out" EXIT INT TERM; \
+	$(QEMU_AARCH64) -M raspi3b $(QEMU_COMMON_FLAGS) -serial pipe:$(SLIP_PIPE) -kernel $(RPI_ZERO2_IMG)
+
+run-elf-rpi-zero2: elf-rpi-zero2 $(SD_IMG)
 	$(QEMU_AARCH64) -M raspi3b $(QEMU_COMMON_FLAGS) -kernel $(RPI_ZERO2_ELF)
 
 disasm-rpi-zero2: elf-rpi-zero2
@@ -162,6 +205,8 @@ disasm-rpi-zero2: elf-rpi-zero2
 # Board-parameterized aliases (`make run` defaults to BOARD=rpi-zero2)
 # ==============================================================================
 run: run-$(BOARD)
+
+run-net: run-net-$(BOARD)
 
 run-elf: run-elf-$(BOARD)
 

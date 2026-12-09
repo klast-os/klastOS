@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 KlastOS Contributors
 
-//! Single-core cooperative actor scheduler with bounded typed FIFO inboxes.
+//! Single-core cooperative actor scheduler with bounded typed FIFO inboxes and dynamic spawning.
 
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
@@ -10,11 +10,16 @@ use alloc::vec::Vec;
 
 use klastos_hal::{ClockSource, UartDevice};
 
-use crate::actor::{Actor, ActorId, ActorSummary, Context, DirectoryEntry, Message, SendError};
+use crate::actor::{
+    Actor, ActorId, ActorSummary, Context, DirectoryEntry, Message, SendError, string_heap_bytes,
+};
 use crate::allocator::heap_stats;
 
 /// Default maximum unread messages buffered per actor inbox.
 pub const DEFAULT_INBOX_CAPACITY: usize = 256;
+
+/// Default periodic frame/timer tick cadence in microseconds (25_000 us = 40 FPS).
+pub const DEFAULT_TICK_INTERVAL_US: u64 = 25_000;
 
 /// Maximum bytes drained from UART RX per scheduler pump iteration to preserve fairness.
 const MAX_SERIAL_BYTES_PER_PUMP: usize = 64;
@@ -30,6 +35,7 @@ struct ActorSlot {
     inbox_capacity: usize,
     processed_messages: u64,
     sent_messages: u64,
+    heap_bytes: isize,
 }
 
 /// Cooperative round-robin actor scheduler for KlastOS.
@@ -44,6 +50,7 @@ pub struct Scheduler {
     directory_scratch: Vec<DirectoryEntry>,
     sends_scratch: Vec<(ActorId, Message)>,
     console_scratch: Vec<String>,
+    spawns_scratch: Vec<(Box<dyn Actor>, bool)>,
     last_periodic_tick_us: u64,
     periodic_tick_interval_us: u64,
 }
@@ -55,7 +62,7 @@ impl Default for Scheduler {
 }
 
 impl Scheduler {
-    /// Creates an empty cooperative actor scheduler with a 100 ms periodic telemetry tick.
+    /// Creates an empty cooperative actor scheduler with a 40 FPS (`25 ms`) periodic tick cadence.
     pub fn new() -> Self {
         Self {
             actors: Vec::with_capacity(16),
@@ -64,12 +71,13 @@ impl Scheduler {
             scheduler_ticks: 0,
             total_messages_routed: 0,
             console_outbox: VecDeque::with_capacity(32),
-            tick_subscribers: Vec::with_capacity(4),
+            tick_subscribers: Vec::with_capacity(8),
             directory_scratch: Vec::with_capacity(16),
             sends_scratch: Vec::with_capacity(16),
             console_scratch: Vec::with_capacity(8),
+            spawns_scratch: Vec::with_capacity(4),
             last_periodic_tick_us: 0,
-            periodic_tick_interval_us: 100_000,
+            periodic_tick_interval_us: DEFAULT_TICK_INTERVAL_US,
         }
     }
 
@@ -78,8 +86,22 @@ impl Scheduler {
         self.spawn_with_capacity(actor, DEFAULT_INBOX_CAPACITY)
     }
 
+    /// Registers a new isolated actor constructed by `factory`, attributing all heap bytes
+    /// allocated during construction and inbox initialization directly to this actor.
+    pub fn spawn_with<F: FnOnce() -> Box<dyn Actor>>(&mut self, factory: F) -> ActorId {
+        let before = heap_stats().used_bytes;
+        let actor = factory();
+        let id = self.spawn(actor);
+        let after = heap_stats().used_bytes;
+        if let Some(slot) = self.actors.iter_mut().find(|s| s.id == id) {
+            slot.heap_bytes = (after.saturating_sub(before)) as isize;
+        }
+        id
+    }
+
     /// Registers a new isolated actor with a custom `inbox_capacity` and enqueues [`Message::Bootstrap`].
     pub fn spawn_with_capacity(&mut self, actor: Box<dyn Actor>, inbox_capacity: usize) -> ActorId {
+        let before = heap_stats().used_bytes;
         let cap = inbox_capacity.max(4);
         let id = ActorId(self.next_actor_id);
         self.next_actor_id += 1;
@@ -97,9 +119,21 @@ impl Scheduler {
             inbox_capacity: cap,
             processed_messages: 0,
             sent_messages: 0,
+            heap_bytes: 0,
         });
+        let after = heap_stats().used_bytes;
+        if let Some(slot) = self.actors.last_mut() {
+            slot.heap_bytes = (after.saturating_sub(before)) as isize;
+        }
 
         id
+    }
+
+    /// Subscribes `actor_id` to receive periodic 40 FPS [`Message::Tick`] impulses.
+    pub fn subscribe_ticks(&mut self, actor_id: ActorId) {
+        if !self.tick_subscribers.contains(&actor_id) {
+            self.tick_subscribers.push(actor_id);
+        }
     }
 
     /// Resolves a registered actor's [`ActorId`] by symbolic service name.
@@ -108,13 +142,6 @@ impl Scheduler {
             .iter()
             .find(|slot| slot.name == name)
             .map(|slot| slot.id)
-    }
-
-    /// Subscribes `actor_id` to receive periodic 10 Hz [`Message::Tick`] impulses.
-    pub fn subscribe_ticks(&mut self, actor_id: ActorId) {
-        if !self.tick_subscribers.contains(&actor_id) {
-            self.tick_subscribers.push(actor_id);
-        }
     }
 
     /// Number of active actors managed by this scheduler.
@@ -127,6 +154,28 @@ impl Scheduler {
         let Some(slot) = self.actors.iter_mut().find(|s| s.id == target) else {
             return Err(SendError::UnknownActor(target));
         };
+        // Coalesce consecutive unread periodic Tick impulses to prevent inbox backpressure.
+        if let Message::Tick {
+            now_ticks,
+            clock_hz,
+        } = msg
+            && let Some(Message::Tick {
+                now_ticks: tail_ticks,
+                clock_hz: tail_hz,
+            }) = slot.inbox.back_mut()
+        {
+            *tail_ticks = now_ticks;
+            *tail_hz = clock_hz;
+            return Ok(());
+        }
+        if msg.is_urgent_control() {
+            if slot.inbox.len() >= slot.inbox_capacity {
+                let _ = slot.inbox.pop_back();
+            }
+            slot.inbox.push_front(msg);
+            self.total_messages_routed += 1;
+            return Ok(());
+        }
         if slot.inbox.len() >= slot.inbox_capacity {
             return Err(SendError::InboxFull(target));
         }
@@ -180,13 +229,15 @@ impl Scheduler {
 
         self.sends_scratch.clear();
         self.console_scratch.clear();
+        self.spawns_scratch.clear();
 
         let self_id = self.actors[idx].id;
         let self_name = self.actors[idx].name;
         let now_ticks = clock.now_ticks();
         let clock_hz = clock.frequency_hz();
 
-        let request_stats = {
+        let heap_before = heap_stats().used_bytes;
+        let (request_stats, exit_self) = {
             let mut ctx = Context::new(
                 self_id,
                 self_name,
@@ -195,34 +246,81 @@ impl Scheduler {
                 &self.directory_scratch,
                 &mut self.sends_scratch,
                 &mut self.console_scratch,
+                &mut self.spawns_scratch,
             );
             self.actors[idx].actor.handle(msg, &mut ctx);
-            ctx.request_stats
+            (ctx.request_stats, ctx.exit_self)
         };
+        let heap_after = heap_stats().used_bytes;
+        let delta_heap = (heap_after as isize) - (heap_before as isize);
 
         self.scheduler_ticks += 1;
         self.actors[idx].processed_messages += 1;
         self.actors[idx].sent_messages += self.sends_scratch.len() as u64;
 
+        let mut transferred_out: isize = 0;
+
         for chunk in self.console_scratch.drain(..) {
+            transferred_out += string_heap_bytes(&chunk) as isize;
             self.console_outbox.push_back(chunk);
         }
 
         for (dest, outbound) in self.sends_scratch.drain(..) {
-            if let Some(dest_slot) = self.actors.iter_mut().find(|s| s.id == dest)
-                && dest_slot.inbox.len() < dest_slot.inbox_capacity
-            {
-                dest_slot.inbox.push_back(outbound);
+            let msg_bytes = outbound.owned_heap_bytes() as isize;
+            transferred_out += msg_bytes;
+            if let Some(dest_slot) = self.actors.iter_mut().find(|s| s.id == dest) {
+                let urgent = outbound.is_urgent_control();
+                if dest_slot.inbox.len() < dest_slot.inbox_capacity || urgent {
+                    let inbox_before = heap_stats().used_bytes;
+                    if urgent {
+                        if dest_slot.inbox.len() >= dest_slot.inbox_capacity {
+                            let _ = dest_slot.inbox.pop_back();
+                        }
+                        dest_slot.inbox.push_front(outbound);
+                    } else {
+                        dest_slot.inbox.push_back(outbound);
+                    }
+                    let inbox_growth =
+                        (heap_stats().used_bytes as isize) - (inbox_before as isize);
+                    dest_slot.heap_bytes =
+                        (dest_slot.heap_bytes + msg_bytes + inbox_growth).max(64);
+                    self.total_messages_routed += 1;
+                }
+            }
+        }
+
+        self.actors[idx].heap_bytes =
+            (self.actors[idx].heap_bytes + delta_heap - transferred_out).max(64);
+
+        if request_stats && !exit_self {
+            let snapshot = self.capture_stats_message(clock);
+            let snap_bytes = snapshot.owned_heap_bytes() as isize;
+            let slot = &mut self.actors[idx];
+            if slot.inbox.len() < slot.inbox_capacity {
+                let inbox_before = heap_stats().used_bytes;
+                slot.inbox.push_back(snapshot);
+                let inbox_growth =
+                    (heap_stats().used_bytes as isize) - (inbox_before as isize);
+                slot.heap_bytes = (slot.heap_bytes + snap_bytes + inbox_growth).max(64);
                 self.total_messages_routed += 1;
             }
         }
 
-        if request_stats {
-            let snapshot = self.capture_stats_message(clock);
-            let slot = &mut self.actors[idx];
-            if slot.inbox.len() < slot.inbox_capacity {
-                slot.inbox.push_back(snapshot);
-                self.total_messages_routed += 1;
+        if exit_self {
+            self.actors.remove(idx);
+            self.tick_subscribers.retain(|&id| id != self_id);
+            if !self.actors.is_empty() {
+                self.rr_cursor %= self.actors.len();
+            } else {
+                self.rr_cursor = 0;
+            }
+        }
+
+        let pending_spawns: Vec<(Box<dyn Actor>, bool)> = self.spawns_scratch.drain(..).collect();
+        for (new_actor, sub_ticks) in pending_spawns {
+            let new_id = self.spawn(new_actor);
+            if sub_ticks {
+                self.subscribe_ticks(new_id);
             }
         }
 
@@ -241,7 +339,7 @@ impl Scheduler {
     /// Architecture-agnostic I/O + scheduler pump iteration.
     ///
     /// 1. Polls non-blocking UART RX bytes and routes [`Message::SerialRx`] to `shell_actor`.
-    /// 2. Delivers periodic [`Message::Tick`] updates to `telemetry_actor` (if provided).
+    /// 2. Delivers periodic [`Message::Tick`] updates to `telemetry_actor` and tick subscribers.
     /// 3. Executes cooperative actor turns up to a fairness budget.
     /// 4. Flushes staged actor console output through `uart`.
     ///
@@ -264,7 +362,7 @@ impl Scheduler {
             did_work = true;
         }
 
-        // 2. Emit periodic Tick impulse for TelemetryActor and subscribed actors (e.g. DisplayActor).
+        // 2. Emit periodic 40 FPS Tick impulse for TelemetryActor and Compositor/Demo subscribers.
         let now_us = clock.now_micros();
         if now_us.wrapping_sub(self.last_periodic_tick_us) >= self.periodic_tick_interval_us {
             self.last_periodic_tick_us = now_us;
@@ -305,9 +403,11 @@ impl Scheduler {
             summaries.push(ActorSummary {
                 id: slot.id,
                 name: slot.name,
+                lifecycle: slot.actor.lifecycle_state(),
                 queued_messages: slot.inbox.len(),
                 processed_messages: slot.processed_messages,
                 sent_messages: slot.sent_messages,
+                heap_bytes: slot.heap_bytes.max(0) as usize,
             });
         }
 
