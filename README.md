@@ -232,6 +232,12 @@ python3 -m http.server 8000 -d docs
 
 ---
 
+## Contributors
+
+- **Dragoş Iorgulescu** — lead developer and project author
+- **Google Antigravity (Gemini, "Carbon 4 High")** — AI pair-programming assistant (design and implementation aid)
+- **Mistral Vibe** — AI coding agent (code review, documentation fixes, release CI)
+
 ## License
 
 Copyright (C) 2026 KlastOS Contributors.  
