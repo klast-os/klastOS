@@ -560,3 +560,111 @@ fn safe_shutdown_stops_active_actors_syncs_sd_and_halts_cpu_loop() {
     assert!(disk2.sync_calls() >= 1);
     assert!(uart2.tx_log.contains(SAFE_POWEROFF_MESSAGE));
 }
+
+#[test]
+fn klast_core_browser_and_klastwm_core_compositor_end_to_end() {
+    use klastos_services::{
+        BROWSER_ACTOR_NAME, parse_html_to_dom, render_dom_to_markdown, resolve_href, rewrite_url,
+    };
+
+    // 1. Verify `klast-core` URL sanitizer, relative resolution, bloat-filtering HTML parser, and Markdown export.
+    assert_eq!(
+        rewrite_url("https://en.wikipedia.org/wiki/Microkernel?utm_source=test&fbclid=123#Hist"),
+        "https://en.m.wikipedia.org/wiki/Microkernel"
+    );
+    assert_eq!(
+        rewrite_url("https://www.reddit.com/r/osdev?utm_campaign=klast&gclid=999"),
+        "https://old.reddit.com/r/osdev"
+    );
+    assert_eq!(
+        resolve_href("/os-manual/index.md", "en/01_philosophy_and_architecture.md"),
+        Some(String::from("/os-manual/en/01_philosophy_and_architecture.md"))
+    );
+
+    let html_doc = parse_html_to_dom(
+        "<html><head><title>Klast Core</title><script>evil()</script></head>\
+         <body><div class=\"cookie-banner\">Accept cookies</div>\
+         <h1>Hello KlastOS</h1><p>Read <a href=\"https://reddit.com/r/rust?utm_medium=x\">Rust</a>.</p></body></html>",
+        "fallback",
+    );
+    assert_eq!(html_doc.title, "Klast Core");
+    assert_eq!(html_doc.links.len(), 1);
+    assert_eq!(html_doc.links[0].href, "https://old.reddit.com/r/rust");
+    let exported_md = render_dom_to_markdown(&html_doc, "https://example.org/doc");
+    assert!(exported_md.contains("# Klast Core"));
+    assert!(!exported_md.contains("evil()"));
+    assert!(!exported_md.contains("Accept cookies"));
+
+    // 2. Boot full actor desktop, write a local Markdown page + linked page on FAT32,
+    //    launch `klast /index.md`, follow `[1]` via `g1\r`, save bookmark via `s`,
+    //    and exercise `klastwm-core` zoom/mfact/tag chords in `CompositorActor`!
+    let disk = SharedRamDisk::new_formatted_fat32();
+    let (mut sched, mut uart, clock, _fb, comp_id, tel_id) = boot_desktop(disk, 800, 600);
+
+    // Dismiss first-boot welcome modal.
+    uart.feed_bytes(b"\r");
+    for _ in 0..4 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    uart.tx_log.clear();
+    uart.feed_str(
+        "write /guide.md # Klast Guide\rwrite /index.md # Home\\nSee [Guide](/guide.md) and [Wiki](https://en.wikipedia.org/wiki/Rust?utm_source=x)\rklast /index.md\r",
+    );
+    for _ in 0..15 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        sched.lookup_by_name(BROWSER_ACTOR_NAME).is_some(),
+        "klast browser actor should be running"
+    );
+    assert!(
+        uart.tx_log.contains("[KlastBrowser] rendered '/index.md'"),
+        "expected klast-core render log, got:\n{}",
+        uart.tx_log
+    );
+
+    // Exercise `klastwm-core` shortcuts while 2 windows (`shell` + `klast`) are open:
+    // Alt+z (ZoomMaster), Alt+l (IncMasterWidth), Alt+h (DecMasterWidth), Alt+2 -> Alt+1 (SwitchTag).
+    uart.feed_bytes(b"\x1bz\x1bl\x1bh\x1b2\x1b1");
+    for _ in 0..10 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Export `/index.md` to `/bookmarks/home.md` with `s` (pumping async StorageActor round-trips),
+    // then quit `klast` with `q`!
+    uart.tx_log.clear();
+    uart.feed_bytes(b"s");
+    for _ in 0..10 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("[KlastBrowser] saved Markdown -> '/bookmarks/"),
+        "expected Markdown export via klast-core, got:\n{}",
+        uart.tx_log
+    );
+
+    uart.feed_bytes(b"q");
+    for _ in 0..8 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert_eq!(sched.lookup_by_name(BROWSER_ACTOR_NAME), None);
+
+    // Verify `wm status` reflects `klastwm-core` tag & mfact telemetry!
+    uart.tx_log.clear();
+    uart.feed_str("wm status\r");
+    for _ in 0..6 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("KlastWM Tag: 1") && uart.tx_log.contains("mfact 56%"),
+        "expected klastwm-core status summary, got:\n{}",
+        uart.tx_log
+    );
+}

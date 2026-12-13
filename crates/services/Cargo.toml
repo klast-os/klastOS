@@ -7,6 +7,8 @@ license.workspace = true
 authors.workspace = true
 
 [dependencies]
+klast-core.workspace = true
+klastwm-core.workspace = true
 klastos-hal.workspace = true
 klastos-gfx.workspace = true
 klastos-kernel.workspace = true

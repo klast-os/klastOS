@@ -1,0 +1,6 @@
+[submodule "vendor/klast"]
+	path = vendor/klast
+	url = ../klast
+[submodule "vendor/klastwm"]
+	path = vendor/klastwm
+	url = ../klastwm

@@ -23,6 +23,13 @@ use klastos_gfx::{
 };
 use klastos_gfx::Rect;
 use klastos_hal::{Color, FramebufferDevice, PixelFormat};
+use klastwm_core::{
+    AnsiChordDecoder, AnsiDecoderOutput, AttachPolicy, KLASTOS_CMD_ROWS, KLASTOS_SHUTDOWN_ROWS,
+    KLASTOS_WM_ROWS, LayoutMode as CoreLayoutMode, MIDNIGHT_SLATE, TileRect, TilingConfig,
+    TilingWm, WelcomeGuideSpec, WindowId as CoreWindowId, WmCommand as CoreWmCommand,
+    WmCommandOutcome, compute_welcome_modal_rect,
+    format_welcome_guide_card as format_core_welcome_card,
+};
 
 /// Presents a single step of the native `#0D1117` Mochi `256x256` boot splash screen directly
 /// to `fb` during early `kmain()` hardware and actor bring-up before the scheduler loop starts.
@@ -68,73 +75,11 @@ use crate::storage::{FIRST_BOOT_MARKER_PATH, STORAGE_ACTOR_NAME};
 pub const SAFE_POWEROFF_MESSAGE: &str =
     "SD card synced. It is now safe to unplug your Raspberry Pi.";
 
-/// Disambiguation window (`35 ms`) distinguishing a standalone `Esc` keypress from an
-/// `Alt+<key>` (`ESC <key>`) or ANSI CSI (`ESC [ ...`) terminal sequence.
-const WM_ESC_DISAMBIG_US: u64 = 35_000;
-
-/// Cheat-sheet rows `(shortcut_or_cmd, description)` shared by the graphical Welcome modal
-/// and the `welcome` / `guide` CLI card.
-const WELCOME_WM_ROWS: [(&str, &str); 4] = [
-    ("Alt + Enter", "Open a new terminal window"),
-    ("Alt + Tab", "Switch focus to next window  (Ctrl+N)"),
-    ("Alt + M", "Toggle full-screen Monocle   (Ctrl+T)"),
-    ("Alt + Q", "Close the active window"),
-];
-
-const WELCOME_CMD_ROWS: [(&str, &str); 5] = [
-    ("ls / cat <file>", "List files and read documents"),
-    ("edit <file.ks>", "Open the KlastEdit text editor"),
-    ("run /examples/en/hello.ks", "Run a KlastScript program"),
-    ("", "(or /examples/ro/salut.ks)"),
-    ("games / help", "Built-in arcade games or CLI commands"),
-];
-
-const WELCOME_SHUTDOWN_ROW: (&str, &str) = (
-    "shutdown (or Alt+Shift+Q)",
-    "Flush SD card data & safe power-off",
-);
-
 /// Formats the box-drawn **Welcome & Quick-Start Guide** card for terminal / UART output
-/// (`welcome` or `guide` command in `ShellActor`, and headless first-boot notice).
+/// (`welcome` or `guide` command in `ShellActor`, and headless first-boot notice),
+/// delegated directly to [`klastwm_core::format_welcome_guide_card`].
 pub fn format_welcome_guide_card() -> String {
-    let mut out = String::with_capacity(1280);
-    let _ = writeln!(
-        out,
-        "╔════════════════════════════════════════════════════════════════════╗"
-    );
-    let hdr = format!(
-        "  (=^.^=)  Welcome to KlastOS {}!  (Mascot: {})",
-        RELEASE_CODENAME, MASCOT_NAME
-    );
-    let _ = writeln!(out, "║{:<68}║", hdr);
-    let _ = writeln!(
-        out,
-        "╠─ Navigating KlastWM (Tiling Window Manager) ───────────────────────╣"
-    );
-    for (k, desc) in WELCOME_WM_ROWS {
-        let _ = writeln!(out, "║  {:<25} {:<40}║", k, desc);
-    }
-    let _ = writeln!(
-        out,
-        "╠─ Essential Terminal Commands ──────────────────────────────────────╣"
-    );
-    for (k, desc) in WELCOME_CMD_ROWS {
-        let _ = writeln!(out, "║  {:<25} {:<40}║", k, desc);
-    }
-    let _ = writeln!(
-        out,
-        "╠─ Safe Power-Off ───────────────────────────────────────────────────╣"
-    );
-    let _ = writeln!(
-        out,
-        "║  {:<25} {:<40}║",
-        WELCOME_SHUTDOWN_ROW.0, WELCOME_SHUTDOWN_ROW.1
-    );
-    let _ = writeln!(
-        out,
-        "╚════════════════════════════════════════════════════════════════════╝"
-    );
-    out
+    format_core_welcome_card(&WelcomeGuideSpec::klastos(RELEASE_CODENAME, MASCOT_NAME))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,13 +88,6 @@ enum ShutdownPhase {
     StoppingActors,
     SyncingStorage,
     SafeToUnplug,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WmEscState {
-    Normal,
-    SawEsc { at_us: u64 },
-    InCsi { buf: [u8; 8], len: usize },
 }
 
 /// Canonical directory name registered by [`CompositorActor`].
@@ -162,29 +100,29 @@ const TILE_GAP: u32 = 6;
 /// Duration of the native `256x256` Mochi boot splash screen (`48` ticks = 1.2s @ 40 FPS).
 const BOOT_SPLASH_TICKS: u32 = 48;
 
-// KlastWM Midnight Slate & Electric Cyan theme (`0x00RRGGBB`)
-const COL_DESKTOP_BG: u32 = 0x070B12;
-const COL_TOPBAR_BG: u32 = 0x0D1422;
-const COL_TOPBAR_BORDER: u32 = 0x1E293B;
-const COL_WS_PILL_BG: u32 = 0x0284C7;
-const COL_MODE_TILING_BG: u32 = 0x0F2942;
-const COL_MODE_MONOCLE_BG: u32 = 0x231F4B;
-const COL_TAB_ACTIVE_BG: u32 = 0x17253B;
-const COL_TAB_INACTIVE_BG: u32 = 0x0F172A;
+// KlastWM Midnight Slate & Electric Cyan theme (`0x00RRGGBB`, shared from `klastwm_core::MIDNIGHT_SLATE`)
+const COL_DESKTOP_BG: u32 = MIDNIGHT_SLATE.desktop_bg;
+const COL_TOPBAR_BG: u32 = MIDNIGHT_SLATE.topbar_bg;
+const COL_TOPBAR_BORDER: u32 = MIDNIGHT_SLATE.topbar_border;
+const COL_WS_PILL_BG: u32 = MIDNIGHT_SLATE.ws_pill_bg;
+const COL_MODE_TILING_BG: u32 = MIDNIGHT_SLATE.mode_tiling_bg;
+const COL_MODE_MONOCLE_BG: u32 = MIDNIGHT_SLATE.mode_monocle_bg;
+const COL_TAB_ACTIVE_BG: u32 = MIDNIGHT_SLATE.tab_active_bg;
+const COL_TAB_INACTIVE_BG: u32 = MIDNIGHT_SLATE.tab_inactive_bg;
 
-const COL_WIN_BG_DEFAULT: u32 = 0x0B101B;
-const COL_BORDER_FOCUSED: u32 = 0x38BDF8;
-const COL_BORDER_UNFOCUSED: u32 = 0x293548;
-const COL_TITLE_FOCUSED_BG: u32 = 0x132238;
-const COL_TITLE_UNFOCUSED_BG: u32 = 0x0F1726;
+const COL_WIN_BG_DEFAULT: u32 = MIDNIGHT_SLATE.win_bg_default;
+const COL_BORDER_FOCUSED: u32 = MIDNIGHT_SLATE.border_focused;
+const COL_BORDER_UNFOCUSED: u32 = MIDNIGHT_SLATE.border_unfocused;
+const COL_TITLE_FOCUSED_BG: u32 = MIDNIGHT_SLATE.title_focused_bg;
+const COL_TITLE_UNFOCUSED_BG: u32 = MIDNIGHT_SLATE.title_unfocused_bg;
 
-const COL_TEXT_BRIGHT: u32 = 0xF8FAFC;
-const COL_TEXT_PRIMARY: u32 = 0xE2E8F0;
-const COL_TEXT_MUTED: u32 = 0x94A3B8;
-const COL_TEXT_DIM: u32 = 0x64748B;
-const COL_ACCENT_CYAN: u32 = 0x38BDF8;
-const COL_ACCENT_INDIGO: u32 = 0xA5B4FC;
-const COL_ACCENT_MINT: u32 = 0x4ADE80;
+const COL_TEXT_BRIGHT: u32 = MIDNIGHT_SLATE.text_bright;
+const COL_TEXT_PRIMARY: u32 = MIDNIGHT_SLATE.text_primary;
+const COL_TEXT_MUTED: u32 = MIDNIGHT_SLATE.text_muted;
+const COL_TEXT_DIM: u32 = MIDNIGHT_SLATE.text_dim;
+const COL_ACCENT_CYAN: u32 = MIDNIGHT_SLATE.accent_cyan;
+const COL_ACCENT_INDIGO: u32 = MIDNIGHT_SLATE.accent_indigo;
+const COL_ACCENT_MINT: u32 = MIDNIGHT_SLATE.accent_mint;
 
 /// Fixed-capacity stack formatter avoiding heap churn while painting the top status bar.
 struct StackText<const N: usize> {
@@ -215,27 +153,58 @@ impl<const N: usize> fmt::Write for StackText<N> {
     }
 }
 
+#[inline]
+const fn to_gfx_rect(r: TileRect) -> Rect {
+    Rect::new(r.x, r.y, r.w, r.h)
+}
+
+#[inline]
+const fn to_core_wid(id: WindowId) -> CoreWindowId {
+    CoreWindowId(id.0 as u64)
+}
+
+#[inline]
+const fn from_core_wid(id: CoreWindowId) -> WindowId {
+    WindowId(id.0 as u32)
+}
+
+#[inline]
+const fn to_core_mode(mode: WmLayoutMode) -> CoreLayoutMode {
+    match mode {
+        WmLayoutMode::Tiling => CoreLayoutMode::MasterStack,
+        WmLayoutMode::Monocle => CoreLayoutMode::Monocle,
+    }
+}
+
+#[inline]
+const fn from_core_mode(mode: CoreLayoutMode) -> WmLayoutMode {
+    match mode {
+        CoreLayoutMode::MasterStack => WmLayoutMode::Tiling,
+        CoreLayoutMode::Monocle => WmLayoutMode::Monocle,
+    }
+}
+
 struct ManagedWindow {
     id: WindowId,
     owner: ActorId,
     title: String,
     accepts_input: bool,
     outer_rect: Rect,
+    title_bar_rect: Rect,
     content_rect: Rect,
+    border_highlight: bool,
     visible: bool,
     focused: bool,
     draw_list: DrawList,
 }
 
-/// `KlastWM`-inspired cooperative window manager and software compositor actor.
+/// `KlastWM` cooperative window manager and software compositor actor powered by [`klastwm_core`].
 pub struct CompositorActor<F: FramebufferDevice> {
     fb: F,
     active: bool,
     arch_badge: &'static str,
-    layout_mode: WmLayoutMode,
+    wm: TilingWm,
     windows: Vec<ManagedWindow>,
-    next_window_id: u32,
-    focused_window: Option<WindowId>,
     shell_actor: Option<ActorId>,
     boot_ticks: u64,
     latest_ticks: u64,
@@ -251,22 +220,32 @@ pub struct CompositorActor<F: FramebufferDevice> {
     welcome_probe_pending: bool,
     welcome_visible: bool,
     welcome_persist_on_dismiss: bool,
-    esc_state: WmEscState,
+    esc_decoder: AnsiChordDecoder,
     shutdown_phase: ShutdownPhase,
     secondary_term_seq: u32,
 }
 
 impl<F: FramebufferDevice> CompositorActor<F> {
-    /// Constructs a new [`CompositorActor`] owning `fb`.
+    /// Constructs a new [`CompositorActor`] owning `fb` and backed by [`klastwm_core::TilingWm`].
     pub fn new(fb: F, active: bool, arch_badge: &'static str) -> Self {
+        let wm = TilingWm::new(TilingConfig {
+            top_bar_height: TOP_BAR_HEIGHT,
+            title_bar_height: TITLE_BAR_HEIGHT,
+            border_width: 1,
+            outer_gap: OUTER_GAP,
+            tile_gap: TILE_GAP,
+            mfact_permille: 560,
+            mfact_step_permille: 50,
+            nmaster: 1,
+            tag_count: 9,
+            attach_policy: AttachPolicy::AttachBottom,
+        });
         Self {
             fb,
             active,
             arch_badge,
-            layout_mode: WmLayoutMode::Tiling,
+            wm,
             windows: Vec::with_capacity(8),
-            next_window_id: 1,
-            focused_window: None,
             shell_actor: None,
             boot_ticks: 0,
             latest_ticks: 0,
@@ -282,7 +261,7 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             welcome_probe_pending: false,
             welcome_visible: false,
             welcome_persist_on_dismiss: false,
-            esc_state: WmEscState::Normal,
+            esc_decoder: AnsiChordDecoder::new(),
             shutdown_phase: ShutdownPhase::Running,
             secondary_term_seq: 1,
         }
@@ -298,82 +277,85 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         matches!(self.shutdown_phase, ShutdownPhase::SafeToUnplug)
     }
 
-    fn compute_content_rect(outer: Rect) -> Rect {
-        let inner = outer.inset(1);
-        let (_title_rect, content) = inner.split_top(TITLE_BAR_HEIGHT);
-        content
+    #[inline]
+    fn focused_window_id(&self) -> Option<WindowId> {
+        self.wm.focused_window().map(from_core_wid)
     }
 
-    fn workspace_rect(&self) -> Rect {
+    #[inline]
+    fn layout_mode(&self) -> WmLayoutMode {
+        from_core_mode(self.wm.layout_mode())
+    }
+
+    fn screen_dimensions(&self) -> (u32, u32) {
         let info = self.fb.info();
         if info.width == 0 || info.height <= TOP_BAR_HEIGHT {
-            return Rect::new(0, 0, 1024, 742);
+            (1024, 768)
+        } else {
+            (info.width, info.height)
         }
-        let (_bar, rest) = Rect::new(0, 0, info.width, info.height).split_top(TOP_BAR_HEIGHT);
-        rest.inset(OUTER_GAP)
     }
 
-    /// Recomputes Master-Stack or Monocle window geometry and notifies affected client actors.
+    fn sync_shell_protection(&mut self) {
+        if let Some(shell_id) = self.shell_actor {
+            for win in &self.windows {
+                if win.owner == shell_id {
+                    let _ = self.wm.set_window_closable(to_core_wid(win.id), false);
+                }
+            }
+        }
+    }
+
+    /// Solves Master-Stack or Monocle window geometry via [`klastwm_core::TilingWm`] and notifies affected client actors.
     fn recompute_layout(&mut self, skip_notify: Option<WindowId>, ctx: &mut Context<'_>) {
-        if self.windows.is_empty() {
-            self.focused_window = None;
-            self.dirty = true;
-            return;
-        }
+        self.sync_shell_protection();
 
-        // Ensure `focused_window` refers to a live window.
-        let focus_valid = self
-            .focused_window
-            .is_some_and(|fid| self.windows.iter().any(|w| w.id == fid));
-        if !focus_valid {
-            self.focused_window = self.windows.last().map(|w| w.id);
-        }
+        // Keep `self.windows` ordered identically to `self.wm.windows()` (e.g., after `ZoomMaster`).
+        let core_order: Vec<WindowId> = self
+            .wm
+            .windows()
+            .iter()
+            .map(|cw| from_core_wid(cw.id))
+            .collect();
+        self.windows.sort_by_key(|w| {
+            core_order
+                .iter()
+                .position(|&id| id == w.id)
+                .unwrap_or(usize::MAX)
+        });
 
-        let ws = self.workspace_rect();
-        let count = self.windows.len();
+        let (sw, sh) = self.screen_dimensions();
+        let solved = self.wm.solve_layout(sw, sh);
 
-        match self.layout_mode {
-            WmLayoutMode::Tiling => {
-                if count == 1 {
-                    self.windows[0].outer_rect = ws;
-                    self.windows[0].visible = true;
-                } else {
-                    let (master, stack_col) = ws.split_h_ratio(56, 100, TILE_GAP);
-                    self.windows[0].outer_rect = master;
-                    self.windows[0].visible = true;
-                    let stack_count = count - 1;
-                    for (stack_idx, win) in self.windows[1..].iter_mut().enumerate() {
-                        win.outer_rect = stack_col.stack_slot_v(stack_count, stack_idx, TILE_GAP);
-                        win.visible = true;
-                    }
-                }
-            }
-            WmLayoutMode::Monocle => {
-                for win in &mut self.windows {
-                    win.outer_rect = ws;
-                    win.visible = Some(win.id) == self.focused_window;
-                }
-            }
-        }
-
-        let focused_id = self.focused_window;
         for win in &mut self.windows {
-            let new_content = Self::compute_content_rect(win.outer_rect);
-            let new_focused = Some(win.id) == focused_id;
-            let changed = win.content_rect != new_content || win.focused != new_focused;
-            win.content_rect = new_content;
-            win.focused = new_focused;
+            if let Some(tile) = solved.tile_for(to_core_wid(win.id)) {
+                let new_outer = to_gfx_rect(tile.outer);
+                let new_title = to_gfx_rect(tile.title_bar);
+                let new_content = to_gfx_rect(tile.content);
+                let new_focused = tile.focused;
+                let changed = (!new_content.is_empty() && win.content_rect != new_content)
+                    || win.focused != new_focused;
 
-            if changed && Some(win.id) != skip_notify {
-                let _ = ctx.send(
-                    win.owner,
-                    Message::WindowResized {
-                        window_id: win.id,
-                        content_width: new_content.width,
-                        content_height: new_content.height,
-                        focused: new_focused,
-                    },
-                );
+                win.outer_rect = new_outer;
+                win.title_bar_rect = new_title;
+                if !new_content.is_empty() || win.content_rect.is_empty() {
+                    win.content_rect = new_content;
+                }
+                win.border_highlight = tile.border_highlight;
+                win.visible = tile.visible;
+                win.focused = new_focused;
+
+                if changed && !win.content_rect.is_empty() && Some(win.id) != skip_notify {
+                    let _ = ctx.send(
+                        win.owner,
+                        Message::WindowResized {
+                            window_id: win.id,
+                            content_width: win.content_rect.width,
+                            content_height: win.content_rect.height,
+                            focused: new_focused,
+                        },
+                    );
+                }
             }
         }
 
@@ -392,46 +374,39 @@ impl<F: FramebufferDevice> CompositorActor<F> {
     fn paint_scene(
         canvas: &mut Canvas<'_>,
         arch_badge: &str,
-        layout_mode: WmLayoutMode,
+        wm: &TilingWm,
         windows: &[ManagedWindow],
-        focused_window: Option<WindowId>,
         heap: &HeapStats,
         elapsed_secs: u64,
     ) {
-        let screen = Rect::new(0, 0, canvas.width(), canvas.height());
-        let (top_bar, desktop_rect) = screen.split_top(TOP_BAR_HEIGHT);
+        let solved = wm.solve_layout(canvas.width(), canvas.height());
+        let top_bar = to_gfx_rect(solved.top_bar);
+        let desktop_rect = to_gfx_rect(solved.desktop);
 
         // 1. Desktop background
         canvas.fill_rect(desktop_rect, COL_DESKTOP_BG);
 
-        // 2. Minimalist top status bar
+        // 2. Minimalist top status bar driven by `klastwm-core` formatted segments
         canvas.fill_rect(top_bar, COL_TOPBAR_BG);
         if top_bar.height > 1 {
             canvas.draw_hline(0, top_bar.bottom() - 1, top_bar.width, COL_TOPBAR_BORDER);
         }
 
-        // Left: Workspace pill
+        // Left: Active workspace tag pill (` 1:klast `)
         let mut cursor_x = 6u32;
-        let ws_label = " 1:klast ";
-        let ws_w = (ws_label.len() as u32) * FONT_WIDTH;
+        let ws_label = solved.status_bar.active_tag_pill.as_str();
+        let ws_w = (ws_label.chars().count() as u32) * FONT_WIDTH;
         canvas.fill_rect(Rect::new(cursor_x, 3, ws_w, 19), COL_WS_PILL_BG);
         canvas.draw_text(cursor_x, 5, ws_label, COL_TEXT_BRIGHT, None);
         cursor_x += ws_w + 6;
 
-        // Active layout badge: ` []= TILING ` vs ` [M] MONOCLE (N) `
-        let mut mode_text = StackText::<28>::new();
-        let (mode_bg, mode_fg) = match layout_mode {
-            WmLayoutMode::Tiling => {
-                let _ = write!(mode_text, " []= TILING ");
-                (COL_MODE_TILING_BG, COL_ACCENT_CYAN)
-            }
-            WmLayoutMode::Monocle => {
-                let _ = write!(mode_text, " [M] MONOCLE ({}) ", windows.len());
-                (COL_MODE_MONOCLE_BG, COL_ACCENT_INDIGO)
-            }
+        // Active layout badge from `klastwm-core`: ` []= TILING ` vs ` [M] MONOCLE (N) `
+        let (mode_bg, mode_fg) = match solved.mode {
+            CoreLayoutMode::MasterStack => (COL_MODE_TILING_BG, COL_ACCENT_CYAN),
+            CoreLayoutMode::Monocle => (COL_MODE_MONOCLE_BG, COL_ACCENT_INDIGO),
         };
-        let mode_str = mode_text.as_str();
-        let mode_w = (mode_str.len() as u32) * FONT_WIDTH;
+        let mode_str = solved.status_bar.layout_badge.as_str();
+        let mode_w = (mode_str.chars().count() as u32) * FONT_WIDTH;
         let mode_rect = Rect::new(cursor_x, 3, mode_w, 19);
         canvas.fill_rect(mode_rect, mode_bg);
         canvas.draw_border(mode_rect, COL_TOPBAR_BORDER);
@@ -457,26 +432,17 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         let right_x = canvas.width().saturating_sub(right_w + 10);
         canvas.draw_text(right_x, 5, right_str, COL_TEXT_PRIMARY, None);
 
-        // Window tab list between `cursor_x` and `right_x - 8`
+        // Window tab list between `cursor_x` and `right_x - 8` from `solved.status_bar.window_tabs`
         let max_tab_right = right_x.saturating_sub(8);
-        for win in windows {
+        for tab in &solved.status_bar.window_tabs {
             if cursor_x + 48 >= max_tab_right {
                 break;
             }
-            let is_focus = Some(win.id) == focused_window;
-            let base_name = win.title.split_whitespace().next().unwrap_or(&win.title);
-            let short_title: String = base_name.chars().take(12).collect();
-            let mut tab_label = StackText::<24>::new();
-            if is_focus {
-                let _ = write!(tab_label, " *{}:{} ", win.id.0, short_title);
-            } else {
-                let _ = write!(tab_label, " {}:{} ", win.id.0, short_title);
-            }
-            let tab_str = tab_label.as_str();
+            let tab_str = tab.label.as_str();
             let tab_w = ((tab_str.chars().count() as u32) * FONT_WIDTH)
                 .min(max_tab_right.saturating_sub(cursor_x));
             let tab_rect = Rect::new(cursor_x, 3, tab_w, 19);
-            if is_focus {
+            if tab.focused {
                 canvas.fill_rect(tab_rect, COL_TAB_ACTIVE_BG);
                 canvas.fill_rect(
                     Rect::new(tab_rect.x, tab_rect.bottom() - 2, tab_rect.width, 2),
@@ -492,8 +458,8 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             cursor_x += tab_w + 4;
         }
 
-        // 3. Managed windows (or centered `256x256` Midnight Mochi desktop watermark when empty)
-        if windows.is_empty() {
+        // 3. Managed windows on active tag (or centered `256x256` Midnight Mochi desktop watermark when empty)
+        if solved.active_window_count == 0 {
             let lx = canvas.width().saturating_sub(LOGO_SPLASH_SIZE) / 2;
             let ly = desktop_rect.y + desktop_rect.height.saturating_sub(LOGO_SPLASH_SIZE + 32) / 2;
             draw_rgb_sprite(
@@ -512,10 +478,17 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         }
 
         for win in windows {
-            if !win.visible || win.outer_rect.is_empty() {
+            let Some(tile) = solved.tile_for(to_core_wid(win.id)) else {
+                continue;
+            };
+            if !tile.visible || tile.outer.is_empty() {
                 continue;
             }
-            let is_focus = Some(win.id) == focused_window;
+            let outer_rect = to_gfx_rect(tile.outer);
+            let title_bar = to_gfx_rect(tile.title_bar);
+            let content_rect = to_gfx_rect(tile.content);
+
+            let is_focus = tile.border_highlight;
             let border_col = if is_focus {
                 COL_BORDER_FOCUSED
             } else {
@@ -528,11 +501,9 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             };
 
             // Outer 1px window border
-            canvas.draw_border(win.outer_rect, border_col);
+            canvas.draw_border(outer_rect, border_col);
 
             // Inner window header bar (20px + 1px bottom rule)
-            let inner = win.outer_rect.inset(1);
-            let (title_bar, content_rect) = inner.split_top(TITLE_BAR_HEIGHT);
             if !title_bar.is_empty() {
                 canvas.fill_rect(title_bar, title_bg);
                 if title_bar.height > 1 {
@@ -697,18 +668,15 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         const COL_MODAL_BTN_BG: u32 = 0x38BDF8;
         const COL_MODAL_BTN_FG: u32 = 0x06101B;
 
-        let sw = canvas.width();
-        let sh = canvas.height();
-        let avail_h = sh.saturating_sub(TOP_BAR_HEIGHT + 8);
-        let modal_w = 584u32.min(sw.saturating_sub(12));
-        let modal_h = 370u32.min(avail_h);
-        if modal_w < 120 || modal_h < 120 {
+        let Some(tile) = compute_welcome_modal_rect(canvas.width(), canvas.height(), TOP_BAR_HEIGHT)
+        else {
             return;
-        }
-
-        let mx = sw.saturating_sub(modal_w) / 2;
-        let my = TOP_BAR_HEIGHT + sh.saturating_sub(TOP_BAR_HEIGHT).saturating_sub(modal_h) / 2;
-        let modal_rect = Rect::new(mx, my, modal_w, modal_h);
+        };
+        let mx = tile.x;
+        let my = tile.y;
+        let modal_w = tile.w;
+        let modal_h = tile.h;
+        let modal_rect = to_gfx_rect(tile);
 
         // Drop shadow + double electric-cyan frame
         canvas.fill_rect(
@@ -804,28 +772,24 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             "┐",
         );
         cur_y += row_step;
-        for (k, desc) in WELCOME_WM_ROWS {
+        for (k, desc) in KLASTOS_WM_ROWS {
             draw_item(&mut mcv, cur_y, k, desc, COL_MODAL_KEY);
             cur_y += row_step;
         }
 
         draw_divider(&mut mcv, cur_y, "├", "Essential Terminal Commands", "┤");
         cur_y += row_step;
-        for (k, desc) in WELCOME_CMD_ROWS {
+        for (k, desc) in KLASTOS_CMD_ROWS {
             draw_item(&mut mcv, cur_y, k, desc, COL_ACCENT_CYAN);
             cur_y += row_step;
         }
 
         draw_divider(&mut mcv, cur_y, "├", "Safe Power-Off", "┤");
         cur_y += row_step;
-        draw_item(
-            &mut mcv,
-            cur_y,
-            WELCOME_SHUTDOWN_ROW.0,
-            WELCOME_SHUTDOWN_ROW.1,
-            COL_MODAL_SECT,
-        );
-        cur_y += row_step;
+        for (k, desc) in KLASTOS_SHUTDOWN_ROWS {
+            draw_item(&mut mcv, cur_y, k, desc, COL_MODAL_SECT);
+            cur_y += row_step;
+        }
 
         draw_divider(&mut mcv, cur_y, "└", "", "┘");
 
@@ -972,8 +936,6 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         let stride_px = (info.stride_bytes / 4).max(info.width);
         let elapsed_secs = self.elapsed_seconds();
         let arch_badge = self.arch_badge;
-        let layout_mode = self.layout_mode;
-        let focused_window = self.focused_window;
         let heap = self.heap;
 
         let splash_rem = self.splash_ticks_remaining;
@@ -994,9 +956,8 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                 Self::paint_scene(
                     &mut canvas,
                     arch_badge,
-                    layout_mode,
+                    &self.wm,
                     &self.windows,
-                    focused_window,
                     &heap,
                     elapsed_secs,
                 );
@@ -1030,9 +991,8 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                     Self::paint_scene(
                         &mut canvas,
                         arch_badge,
-                        layout_mode,
+                        &self.wm,
                         &self.windows,
-                        focused_window,
                         &heap,
                         elapsed_secs,
                     );
@@ -1059,27 +1019,47 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         }
     }
 
+    fn dispatch_core_command(&mut self, cmd: CoreWmCommand, ctx: &mut Context<'_>) -> WmCommandOutcome {
+        self.sync_shell_protection();
+        let outcome = self.wm.dispatch(cmd);
+        match outcome {
+            WmCommandOutcome::Changed => {
+                self.recompute_layout(None, ctx);
+            }
+            WmCommandOutcome::Closed(core_wid) => {
+                let target_id = from_core_wid(core_wid);
+                if let Some(idx) = self.windows.iter().position(|w| w.id == target_id) {
+                    let removed = self.windows.remove(idx);
+                    let _ = ctx.send(
+                        removed.owner,
+                        Message::WindowClosed {
+                            window_id: removed.id,
+                        },
+                    );
+                }
+                self.recompute_layout(None, ctx);
+            }
+            WmCommandOutcome::NoOp | WmCommandOutcome::CloseProtected(_) => {}
+        }
+        outcome
+    }
+
     fn handle_wm_action(&mut self, action: WmAction, ctx: &mut Context<'_>) -> String {
         match action {
             WmAction::SetLayout(mode) => {
-                self.layout_mode = mode;
-                self.recompute_layout(None, ctx);
+                let _ = self.dispatch_core_command(CoreWmCommand::SetLayout(to_core_mode(mode)), ctx);
                 format!("wm: layout set to '{mode}'")
             }
 
             WmAction::ToggleLayout => {
-                self.layout_mode = match self.layout_mode {
-                    WmLayoutMode::Tiling => WmLayoutMode::Monocle,
-                    WmLayoutMode::Monocle => WmLayoutMode::Tiling,
-                };
-                self.recompute_layout(None, ctx);
-                format!("wm: toggled layout to '{}'", self.layout_mode)
+                let _ = self.dispatch_core_command(CoreWmCommand::ToggleMonocle, ctx);
+                format!("wm: toggled layout to '{}'", self.layout_mode())
             }
 
             WmAction::FocusWindow(target_id) => {
                 if let Some(idx) = self.windows.iter().position(|w| w.id == target_id) {
                     let title = self.windows[idx].title.clone();
-                    self.focused_window = Some(target_id);
+                    let _ = self.wm.focus_window(to_core_wid(target_id));
                     self.recompute_layout(None, ctx);
                     format!("wm: focused window {target_id} ('{title}')")
                 } else {
@@ -1091,47 +1071,94 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                 if self.windows.is_empty() {
                     return String::from("wm: no open windows");
                 }
-                let next_idx = match self
-                    .focused_window
-                    .and_then(|fid| self.windows.iter().position(|w| w.id == fid))
+                let _ = self.dispatch_core_command(CoreWmCommand::FocusNext, ctx);
+                if let Some(next_id) = self.focused_window_id()
+                    && let Some(win) = self.windows.iter().find(|w| w.id == next_id)
                 {
-                    Some(cur) => (cur + 1) % self.windows.len(),
-                    None => 0,
-                };
-                let next_id = self.windows[next_idx].id;
-                let title = self.windows[next_idx].title.clone();
-                self.focused_window = Some(next_id);
-                self.recompute_layout(None, ctx);
-                format!("wm: focused window {next_id} ('{title}')")
+                    format!("wm: focused window {next_id} ('{}')", win.title)
+                } else {
+                    String::from("wm: no open windows on active tag")
+                }
+            }
+
+            WmAction::FocusPrev => {
+                if self.windows.is_empty() {
+                    return String::from("wm: no open windows");
+                }
+                let _ = self.dispatch_core_command(CoreWmCommand::FocusPrev, ctx);
+                if let Some(prev_id) = self.focused_window_id()
+                    && let Some(win) = self.windows.iter().find(|w| w.id == prev_id)
+                {
+                    format!("wm: focused window {prev_id} ('{}')", win.title)
+                } else {
+                    String::from("wm: no open windows on active tag")
+                }
+            }
+
+            WmAction::ZoomMaster => {
+                let _ = self.dispatch_core_command(CoreWmCommand::ZoomMaster, ctx);
+                if let Some(fid) = self.focused_window_id() {
+                    format!("wm: promoted window {fid} to master slot")
+                } else {
+                    String::from("wm: no active window to zoom")
+                }
+            }
+
+            WmAction::IncMasterWidth => {
+                let _ = self.dispatch_core_command(CoreWmCommand::IncMasterWidth, ctx);
+                format!(
+                    "wm: master width factor set to {}.{}%",
+                    self.wm.mfact_permille() / 10,
+                    self.wm.mfact_permille() % 10
+                )
+            }
+
+            WmAction::DecMasterWidth => {
+                let _ = self.dispatch_core_command(CoreWmCommand::DecMasterWidth, ctx);
+                format!(
+                    "wm: master width factor set to {}.{}%",
+                    self.wm.mfact_permille() / 10,
+                    self.wm.mfact_permille() % 10
+                )
+            }
+
+            WmAction::SwitchTag(tag) => {
+                let _ = self.dispatch_core_command(CoreWmCommand::SwitchTag(tag), ctx);
+                format!("wm: active workspace tag is {}", self.wm.active_tag())
             }
 
             WmAction::CloseWindow(target_id) => {
-                let Some(idx) = self.windows.iter().position(|w| w.id == target_id) else {
-                    return format!("wm: window {target_id} not found");
-                };
-                if self.shell_actor == Some(self.windows[idx].owner) {
-                    return String::from("wm: refusing to close the primary shell window");
+                self.sync_shell_protection();
+                match self.wm.close_window(to_core_wid(target_id)) {
+                    Ok(None) => format!("wm: window {target_id} not found"),
+                    Err(_) => String::from("wm: refusing to close the primary shell window"),
+                    Ok(Some(_)) => {
+                        let Some(idx) = self.windows.iter().position(|w| w.id == target_id) else {
+                            self.recompute_layout(None, ctx);
+                            return format!("wm: closed window {target_id}");
+                        };
+                        let removed = self.windows.remove(idx);
+                        let _ = ctx.send(
+                            removed.owner,
+                            Message::WindowClosed {
+                                window_id: removed.id,
+                            },
+                        );
+                        self.recompute_layout(None, ctx);
+                        format!("wm: closed window {} ('{}')", removed.id, removed.title)
+                    }
                 }
-                let removed = self.windows.remove(idx);
-                let _ = ctx.send(
-                    removed.owner,
-                    Message::WindowClosed {
-                        window_id: removed.id,
-                    },
-                );
-                if self.focused_window == Some(removed.id) {
-                    self.focused_window = self.windows.last().map(|w| w.id);
-                }
-                self.recompute_layout(None, ctx);
-                format!("wm: closed window {} ('{}')", removed.id, removed.title)
             }
 
             WmAction::ListWindows => {
-                let mut out = String::with_capacity(256);
+                let focused = self.focused_window_id();
+                let mut out = String::with_capacity(288);
                 let _ = writeln!(
                     out,
-                    "KlastWM Layout: {}  |  Open Windows: {}",
-                    self.layout_mode,
+                    "KlastWM Tag: {}  |  Layout: {} (mfact {}%)  |  Open Windows: {}",
+                    self.wm.active_tag(),
+                    self.layout_mode(),
+                    self.wm.mfact_permille() / 10,
                     self.windows.len()
                 );
                 let _ = writeln!(
@@ -1143,11 +1170,7 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                     "--------------------------------------------------------------"
                 );
                 for w in &self.windows {
-                    let foc = if Some(w.id) == self.focused_window {
-                        "*"
-                    } else {
-                        " "
-                    };
+                    let foc = if Some(w.id) == focused { "*" } else { " " };
                     let vis = if w.visible { "yes" } else { "no " };
                     let geom = format!("{}x{}", w.content_rect.width, w.content_rect.height);
                     let owner_str = format!("{}", w.owner);
@@ -1236,7 +1259,7 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                 .find(|w| w.owner == shell_id)
                 .map(|w| w.id)
         {
-            self.focused_window = Some(shell_win);
+            let _ = self.wm.focus_window(to_core_wid(shell_win));
             self.recompute_layout(None, ctx);
         }
     }
@@ -1248,7 +1271,7 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         self.shutdown_phase = ShutdownPhase::StoppingActors;
         self.splash_ticks_remaining = 0;
         self.welcome_visible = false;
-        self.esc_state = WmEscState::Normal;
+        self.esc_decoder.reset();
         self.dirty = true;
         self.render_and_present();
 
@@ -1288,13 +1311,18 @@ impl<F: FramebufferDevice> CompositorActor<F> {
 
     fn forward_rx_byte(&self, byte: u8, ctx: &mut Context<'_>) {
         let focused_owner = self
-            .focused_window
+            .focused_window_id()
             .and_then(|fid| self.windows.iter().find(|w| w.id == fid))
-            .filter(|w| w.accepts_input)
+            .filter(|w| w.accepts_input && w.visible)
             .map(|w| w.owner);
 
         let target = focused_owner
-            .or_else(|| self.windows.iter().find(|w| w.accepts_input).map(|w| w.owner))
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|w| w.accepts_input && w.visible)
+                    .map(|w| w.owner)
+            })
             .or_else(|| ctx.lookup_actor(SHELL_ACTOR_NAME));
 
         if let Some(dest) = target {
@@ -1313,140 +1341,29 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             self.dirty = true;
         }
 
-        match self.esc_state {
-            WmEscState::SawEsc { .. } => {
-                self.esc_state = WmEscState::Normal;
-                match byte {
-                    0x1B => {
-                        if self.welcome_visible {
-                            self.dismiss_welcome_modal(ctx);
-                        } else {
-                            self.forward_rx_byte(0x1B, ctx);
-                            self.esc_state = WmEscState::SawEsc {
-                                at_us: ctx.now_micros(),
-                            };
-                        }
-                        return;
-                    }
-                    b'\r' | b'\n' => {
-                        // Alt + Enter: open a new terminal window (or dismiss welcome first)
-                        if self.welcome_visible {
-                            self.dismiss_welcome_modal(ctx);
-                        } else {
-                            let _ = self.handle_wm_action(WmAction::SpawnTerminal, ctx);
-                        }
-                        return;
-                    }
-                    b'\t' => {
-                        // Alt + Tab: switch focus to next window
-                        if !self.welcome_visible {
-                            let _ = self.handle_wm_action(WmAction::CycleFocus, ctx);
-                        }
-                        return;
-                    }
-                    b'm' | b'M' => {
-                        // Alt + M: toggle full-screen Monocle mode
-                        if !self.welcome_visible {
-                            let _ = self.handle_wm_action(WmAction::ToggleLayout, ctx);
-                        }
-                        return;
-                    }
-                    b'q' => {
-                        // Alt + Q: close active window (or dismiss welcome modal)
-                        if self.welcome_visible {
-                            self.dismiss_welcome_modal(ctx);
-                        } else if let Some(fid) = self.focused_window {
-                            let _ = self.handle_wm_action(WmAction::CloseWindow(fid), ctx);
-                        }
-                        return;
-                    }
-                    b'Q' => {
-                        // Alt + Shift + Q: safe system shutdown
-                        self.initiate_shutdown(ctx);
-                        return;
-                    }
-                    b'[' => {
-                        let mut buf = [0u8; 8];
-                        buf[0] = b'[';
-                        self.esc_state = WmEscState::InCsi { buf, len: 1 };
-                        return;
-                    }
-                    other => {
-                        if !self.welcome_visible {
-                            self.forward_rx_byte(0x1B, ctx);
-                            self.forward_rx_byte(other, ctx);
-                        }
-                        return;
-                    }
-                }
-            }
-
-            WmEscState::InCsi { mut buf, mut len } => {
-                if len < buf.len() {
-                    buf[len] = byte;
-                    len += 1;
-                }
-                if (0x40..=0x7E).contains(&byte) {
-                    self.esc_state = WmEscState::Normal;
-                    // Check `ESC [ 3 ; 7 ~` (Ctrl + Alt + Del in VT/xterm)
-                    if &buf[..len] == b"[3;7~" {
-                        self.initiate_shutdown(ctx);
-                        return;
-                    }
-                    if !self.welcome_visible {
-                        self.forward_rx_byte(0x1B, ctx);
-                        for &b in &buf[..len] {
-                            self.forward_rx_byte(b, ctx);
-                        }
-                    }
-                } else if len >= buf.len() {
-                    self.esc_state = WmEscState::Normal;
-                    if !self.welcome_visible {
-                        self.forward_rx_byte(0x1B, ctx);
-                        for &b in &buf[..len] {
-                            self.forward_rx_byte(b, ctx);
-                        }
-                    }
-                } else {
-                    self.esc_state = WmEscState::InCsi { buf, len };
-                }
-                return;
-            }
-
-            WmEscState::Normal => {
-                if byte == 0x1B {
-                    self.esc_state = WmEscState::SawEsc {
-                        at_us: ctx.now_micros(),
-                    };
-                    return;
-                }
-            }
-        }
-
-        // If the Welcome & Quick-Start Guide modal is active, `Enter` or `Space` dismisses it cleanly.
-        if self.welcome_visible {
-            if matches!(byte, b'\r' | b'\n' | b' ') {
+        match self
+            .esc_decoder
+            .feed_byte(byte, ctx.now_micros(), self.welcome_visible)
+        {
+            AnsiDecoderOutput::Pending | AnsiDecoderOutput::Consumed => {}
+            AnsiDecoderOutput::DismissOverlay => {
                 self.dismiss_welcome_modal(ctx);
             }
-            return;
-        }
-
-        // Global single-byte control shortcuts (serial-safe aliases for Alt+M / Alt+Tab):
-        //   Ctrl+T (0x14): toggle Tiling <-> Monocle layout
-        //   Ctrl+N (0x0E): cycle focused window
-        match byte {
-            0x14 => {
-                let _ = self.handle_wm_action(WmAction::ToggleLayout, ctx);
-                return;
+            AnsiDecoderOutput::SpawnTerminal => {
+                let _ = self.handle_wm_action(WmAction::SpawnTerminal, ctx);
             }
-            0x0E => {
-                let _ = self.handle_wm_action(WmAction::CycleFocus, ctx);
-                return;
+            AnsiDecoderOutput::Wm(cmd) => {
+                let _ = self.dispatch_core_command(cmd, ctx);
             }
-            _ => {}
+            AnsiDecoderOutput::InitiateShutdown => {
+                self.initiate_shutdown(ctx);
+            }
+            AnsiDecoderOutput::ForwardBytes { buf, len } => {
+                for &b in &buf[..(len as usize)] {
+                    self.forward_rx_byte(b, ctx);
+                }
+            }
         }
-
-        self.forward_rx_byte(byte, ctx);
     }
 }
 
@@ -1487,28 +1404,30 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 title,
                 accepts_input,
             } => {
-                let id = WindowId(self.next_window_id);
-                self.next_window_id += 1;
+                if self.shell_actor.is_none() && ctx.lookup_actor(SHELL_ACTOR_NAME) == Some(owner) {
+                    self.shell_actor = Some(owner);
+                }
+                let is_primary_shell = self.shell_actor == Some(owner);
+                let take_focus = accepts_input || self.focused_window_id().is_none();
+                let core_id = self
+                    .wm
+                    .manage_window(title.clone(), !is_primary_shell, take_focus);
+                let id = from_core_wid(core_id);
 
-                let take_focus = accepts_input || self.focused_window.is_none();
                 self.windows.push(ManagedWindow {
                     id,
                     owner,
                     title,
                     accepts_input,
                     outer_rect: Rect::default(),
+                    title_bar_rect: Rect::default(),
                     content_rect: Rect::default(),
+                    border_highlight: take_focus,
                     visible: true,
                     focused: take_focus,
                     draw_list: DrawList::new(),
                 });
 
-                if take_focus {
-                    self.focused_window = Some(id);
-                }
-                if self.shell_actor.is_none() && ctx.lookup_actor("shell") == Some(owner) {
-                    self.shell_actor = Some(owner);
-                }
                 self.recompute_layout(Some(id), ctx);
 
                 if let Some(win) = self.windows.iter().find(|w| w.id == id) {
@@ -1525,8 +1444,9 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
             }
 
             Message::SetWindowTitle { window_id, title } => {
+                let core_changed = self.wm.set_window_title(to_core_wid(window_id), title.clone());
                 if let Some(win) = self.windows.iter_mut().find(|w| w.id == window_id)
-                    && win.title != title
+                    && (win.title != title || core_changed)
                 {
                     win.title = title;
                     self.dirty = true;
@@ -1648,7 +1568,7 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 let _ = ctx.send(
                     reply_to,
                     Message::WmStateResponse {
-                        layout: self.layout_mode,
+                        layout: self.layout_mode(),
                         windows,
                     },
                 );
@@ -1682,16 +1602,22 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 }
                 self.tick_counter += 1;
 
-                // Disambiguate standalone `Esc` keypress after `WM_ESC_DISAMBIG_US` (`35 ms`).
-                if let WmEscState::SawEsc { at_us } = self.esc_state
-                    && ctx.now_micros().saturating_sub(at_us) >= WM_ESC_DISAMBIG_US
+                // Disambiguate standalone `Esc` keypress after 35 ms via `klastwm_core::AnsiChordDecoder`.
+                match self
+                    .esc_decoder
+                    .poll_timeout(ctx.now_micros(), self.welcome_visible)
                 {
-                    self.esc_state = WmEscState::Normal;
-                    if self.welcome_visible {
+                    AnsiDecoderOutput::DismissOverlay => {
                         self.dismiss_welcome_modal(ctx);
-                    } else if self.shutdown_phase == ShutdownPhase::Running {
-                        self.forward_rx_byte(0x1B, ctx);
                     }
+                    AnsiDecoderOutput::ForwardBytes { buf, len } => {
+                        if self.shutdown_phase == ShutdownPhase::Running {
+                            for &b in &buf[..(len as usize)] {
+                                self.forward_rx_byte(b, ctx);
+                            }
+                        }
+                    }
+                    _ => {}
                 }
 
                 if self.splash_ticks_remaining > 0 {

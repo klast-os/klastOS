@@ -213,6 +213,16 @@ pub enum WmAction {
     FocusWindow(WindowId),
     /// Cycles focus to the next managed window.
     CycleFocus,
+    /// Cycles focus backward to the previous managed window.
+    FocusPrev,
+    /// Promotes the focused window into the primary Master slot (or swaps Master #1 and #2).
+    ZoomMaster,
+    /// Increases the Master column width ratio (`mfact`).
+    IncMasterWidth,
+    /// Decreases the Master column width ratio (`mfact`).
+    DecMasterWidth,
+    /// Switches active workspace tag (`1..=9`).
+    SwitchTag(u8),
     /// Closes the window identified by [`WindowId`] and notifies its owner actor.
     CloseWindow(WindowId),
     /// Queries a human-readable table of open windows and active layout state.

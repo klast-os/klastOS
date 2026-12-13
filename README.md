@@ -137,6 +137,9 @@ klastos/
 │   ├── styles.css                  # Zero-tracker responsive stylesheet
 │   ├── app.js                      # Theme switcher, lightbox, copy buttons & mini-REPL
 │   └── assets/                     # Hero banner, 1080p Mochi wallpapers, brand marks & QEMU captures
+├── vendor/                         # GitHub Organization submodules (`git clone --recurse-submodules`)
+│   ├── klast/                      # Standalone cross-platform Klast browser repo (`crates/klast-core`)
+│   └── klastwm/                    # Standalone Linux/BSD KlastWM repo (`crates/klastwm-core`)
 ├── targets/
 │   └── armv6k-none-eabihf.json     # ARM1176JZF-S (ARMv6K + VFPv2 hard-float) target spec
 ├── crates/
@@ -165,6 +168,16 @@ klastos/
 ---
 
 ## Building & Running in QEMU
+
+### 0. Clone with Submodules (`klast` & `klastwm`)
+
+KlastOS shares its `#![no_std]` + `alloc` window manager engine (`klastwm-core`) and web/Markdown browser engine (`klast-core`) with the standalone **klastwm** (Linux/BSD X11 & Wayland) and **klast** (Linux/BSD/macOS/Windows) repositories via Git submodules in `vendor/klast` and `vendor/klastwm`:
+
+```sh
+git clone --recurse-submodules https://github.com/<org>/klastos.git
+# Or inside an existing clone:
+git submodule update --init --recursive
+```
 
 ### 1. Build Both Targets (`kernel.img` + `kernel8.img`)
 

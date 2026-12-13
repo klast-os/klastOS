@@ -18,6 +18,10 @@ members = [
 default-members = [
     "crates/bsp-rpi-zero",
 ]
+exclude = [
+    "vendor/klast",
+    "vendor/klastwm",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -34,6 +38,10 @@ klastos-klastscript = { path = "crates/klastscript" }
 klastos-services = { path = "crates/services" }
 klastos-arch-arm = { path = "crates/arch-arm" }
 klastos-arch-aarch64 = { path = "crates/arch-aarch64" }
+# Shared `#![no_std]` + `alloc` desktop/OS core crates from our GitHub Organization submodules
+# (`vendor/klast` and `vendor/klastwm`, initialized via `git clone --recurse-submodules`):
+klast-core = { path = "vendor/klast/crates/klast-core", default-features = false }
+klastwm-core = { path = "vendor/klastwm/crates/klastwm-core", default-features = false }
 rand_core = { version = "0.6", default-features = false }
 embedded-io = { version = "0.6", default-features = false }
 embedded-tls = { version = "0.17", default-features = false, features = ["alloc"] }

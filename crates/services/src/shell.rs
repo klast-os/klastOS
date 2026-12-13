@@ -2317,6 +2317,10 @@ impl ShellActor {
             self.dispatch_wm_command(WmAction::SpawnTerminal, ctx);
             return;
         }
+        if args == "zoom" {
+            self.dispatch_wm_command(WmAction::ZoomMaster, ctx);
+            return;
+        }
         if args == "shutdown" || args == "poweroff" {
             self.execute_shutdown_command(ctx);
             return;
@@ -2349,10 +2353,30 @@ impl ShellActor {
             "focus" => {
                 if rest == "next" {
                     self.dispatch_wm_command(WmAction::CycleFocus, ctx);
+                } else if rest == "prev" {
+                    self.dispatch_wm_command(WmAction::FocusPrev, ctx);
                 } else if let Some(wid) = Self::parse_window_id(rest) {
                     self.dispatch_wm_command(WmAction::FocusWindow(wid), ctx);
                 } else {
-                    self.emit_both(format!("usage: wm focus <id|next>\n{PROMPT}"), ctx);
+                    self.emit_both(format!("usage: wm focus <id|next|prev>\n{PROMPT}"), ctx);
+                }
+            }
+
+            "mfact" => match rest {
+                "+" | "inc" => self.dispatch_wm_command(WmAction::IncMasterWidth, ctx),
+                "-" | "dec" => self.dispatch_wm_command(WmAction::DecMasterWidth, ctx),
+                _ => {
+                    self.emit_both(format!("usage: wm mfact <+|->\n{PROMPT}"), ctx);
+                }
+            },
+
+            "tag" => {
+                if let Ok(tag) = rest.parse::<u8>()
+                    && (1..=9).contains(&tag)
+                {
+                    self.dispatch_wm_command(WmAction::SwitchTag(tag), ctx);
+                } else {
+                    self.emit_both(format!("usage: wm tag <1..9>\n{PROMPT}"), ctx);
                 }
             }
 
@@ -2367,7 +2391,7 @@ impl ShellActor {
             _ => {
                 self.emit_both(
                     format!(
-                        "usage: wm <list | layout tiling|monocle | focus <id> | close <id>>\n{PROMPT}"
+                        "usage: wm <list | layout tiling|monocle | focus <id|next|prev> | zoom | mfact +|- | tag 1..9 | close <id>>\n{PROMPT}"
                     ),
                     ctx,
                 );

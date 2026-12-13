@@ -415,6 +415,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "klast-core"
+version = "0.5.0"
+
+[[package]]
 name = "klastos-arch-aarch64"
 version = "0.1.0"
 
@@ -485,13 +489,19 @@ dependencies = [
  "embedded-io",
  "embedded-sdmmc",
  "embedded-tls",
+ "klast-core",
  "klastos-gfx",
  "klastos-hal",
  "klastos-kernel",
  "klastos-klastscript",
+ "klastwm-core",
  "rand_core",
  "smoltcp",
 ]
+
+[[package]]
+name = "klastwm-core"
+version = "0.1.0"
 
 [[package]]
 name = "libc"
