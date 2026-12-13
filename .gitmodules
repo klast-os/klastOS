@@ -1,6 +1,6 @@
 [submodule "vendor/klast"]
 	path = vendor/klast
-	url = ../klast
+	url = https://github.com/klast-os/klast.git
 [submodule "vendor/klastwm"]
 	path = vendor/klastwm
-	url = ../klastwm
+	url = https://github.com/klast-os/klastwm.git

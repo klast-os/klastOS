@@ -174,7 +174,7 @@ klastos/
 KlastOS shares its `#![no_std]` + `alloc` window manager engine (`klastwm-core`) and web/Markdown browser engine (`klast-core`) with the standalone **klastwm** (Linux/BSD X11 & Wayland) and **klast** (Linux/BSD/macOS/Windows) repositories via Git submodules in `vendor/klast` and `vendor/klastwm`:
 
 ```sh
-git clone --recurse-submodules https://github.com/<org>/klastos.git
+git clone --recurse-submodules https://github.com/klast-os/klastOS.git
 # Or inside an existing clone:
 git submodule update --init --recursive
 ```
