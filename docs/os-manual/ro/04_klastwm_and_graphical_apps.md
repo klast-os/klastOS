@@ -4,9 +4,9 @@
 
 Mediile grafice tradiționale suprapun un *toolkit* de ferestre peste protocoalele Wayland sau X11, tampoane de memorie partajată (`shm_open`), drivere DRM/KMS și stive GPU complexe — depășind ușor zece milioane de linii de cod înainte de afișarea unui singur dreptunghi.
 
-KlastOS oferă un spațiu grafic fluid la rezoluția `1024 × 768` (`32 bpp`) în doar câteva mii de linii de cod Rust `#![forbid(unsafe_code)]`, prin **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`) și pachetul **`klastos-gfx`**:
+KlastOS oferă un spațiu grafic fluid la rezoluția `1024 × 768` (`32 bpp`) în doar câteva mii de linii de cod Rust `#![forbid(unsafe_code)]`, prin **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`), pachetul **`klastos-gfx`** și nucleul partajat **`klastwm-core`** (`vendor/klastwm/crates/klastwm-core`, menținut în submodulul independent `https://github.com/klast-os/klastwm` și reutilizat de `klastwm` pe Linux/BSD X11 și Wayland):
 
-1. **Liste declarative de desenare `DrawList` prin IPC:** Actorii de aplicație (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ScriptActor`, `DemoMonitorActor`) nu accesează niciodată direct memoria video și nu alocă bitmap-uri uriașe per fereastră. În schimb, fiecare actor construiește o listă compactă `DrawList` (`Vec<DrawCommand>`) în coordonate locale `(0, 0)` și trimite `Message::SubmitDrawList { window_id, draw_list }` către `CompositorActor`.
+1. **Liste declarative de desenare `DrawList` prin IPC:** Actorii de aplicație (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ArcadeActor`, `ScriptActor`, `DemoMonitorActor`) nu accesează niciodată direct memoria video și nu alocă bitmap-uri uriașe per fereastră. În schimb, fiecare actor construiește o listă compactă `DrawList` (`Vec<DrawCommand>`) în coordonate locale `(0, 0)` și trimite `Message::SubmitDrawList { window_id, draw_list }` către `CompositorActor`.
 2. **Cele șapte primitive grafice `DrawCommand` (`crates/kernel/src/actor.rs`):**
    - `DrawCommand::Clear { color: u32 }` — Umple suprafața ferestrei cu o culoare `0x00RRGGBB`.
    - `DrawCommand::FillRect { rect: Rect, color: u32 }` — Desenează un dreptunghi plin, decupat automat la marginile ferestrei.
@@ -57,19 +57,23 @@ KlastOS oferă un spațiu grafic fluid la rezoluția `1024 × 768` (`32 bpp`) î
 
 ## 4.3 Rutarea tastaturii și scurtăturile globale `KlastWM`
 
-Toți octeții proveniți de la tastatură (`Message::SerialRx(u8)` din UART0 sau din traducerea USB HID) ajung mai întâi în **`CompositorActor`**. Acesta interceptează scurtăturile globale de ferestre și redirecționează restul caracterelor exclusiv către **actorul care deține fereastra focalizată**:
+Toți octeții proveniți de la tastatură (`Message::SerialRx(u8)` din UART0 sau din traducerea USB HID) ajung mai întâi în **`CompositorActor`**. Prin decodorul partajat `klastwm_core::AnsiChordDecoder` (fereastră de dezambiguizare `ESC` de `35 ms`), acesta interceptează scurtăturile globale de ferestre și redirecționează restul caracterelor exclusiv către **actorul care deține fereastra focalizată**:
 
 | Scurtătură Activă (`v0.1.0`) | Codificare Serială / Escape | Echivalent CLI | Acțiune |
 | :--- | :--- | :--- | :--- |
 | **`Alt+Enter`** | `ESC` + `CR` (`0x1B 0x0D`) | `wm term` | Deschide o fereastră nouă de terminal `ShellActor` (`shell-2..N`). |
-| **`Alt+Tab`** sau **`Ctrl+N`** | `ESC` + `Tab` / `0x0E` | `wm focus next` | Mută focusul tastaturii pe următoarea fereastră deschisă. |
+| **`Alt+Tab`**, **`Alt+j`** sau **`Ctrl+N`** | `ESC` + `Tab`/`j` / `0x0E` | `wm focus next` | Mută focusul înainte pe următoarea fereastră deschisă din eticheta activă. |
+| **`Alt+k`** | `ESC` + `k` (`0x1B 0x6B`) | `wm focus prev` | Mută focusul înapoi pe fereastra anterioară. |
+| **`Alt+z`** | `ESC` + `z` (`0x1B 0x7A`) | `wm zoom` | Promovează (schimbă) fereastra focalizată din stivă în panoul stâng Master. |
+| **`Alt+h`** / **`Alt+l`** | `ESC` + `h` / `ESC` + `l` | `wm mfact -` / `+` | Micșorează sau mărește dinamic proporția coloanei Master. |
+| **`Alt+1` .. `Alt+9`** | `ESC` + `1`..`9` | `wm tag <1..9>` | Comută între cele 9 etichete virtuale de spațiu (`1..=9` gestionate de `klastwm-core`). |
 | **`Alt+M`** sau **`Ctrl+T`** | `ESC` + `m` / `0x14` | `wm layout toggle` | Comută între modul **Tiling Master-Stack** (`[]=`) și **Monocle** (`[M]`). |
 | **`Alt+Q`** | `ESC` + `q` (`0x1B 0x71`) | `wm close <id>` | Închide fereastra focalizată (fereastra `WindowId(1)` a terminalului primar este protejată). |
 | **`Alt+Shift+Q`** sau **`Ctrl+Alt+Del`** | `ESC` + `Q` / `ESC[3;7~` | `shutdown` / `poweroff` | Transmite `PrepareShutdown`, sincronizează cardul FAT32 (`FlushAndSync`) și afișează ecranul de oprire. |
 | **`Enter` / `Space` / `Esc`** *(modal)* | `0x0D` / `0x20` / `0x1B` | `welcome` / `guide` | Închide fereastra **Welcome & Quick-Start Guide** (și scrie `/.welcomed` la prima pornire). |
 | — | — | `wm focus <id>` / `splash` | Focalizează direct fereastra `<id>` / reafișează ecranul de boot Mochi `256 × 256`. |
 
-> **Suport dublu pentru scurtături `Alt+...` și `Ctrl+...`:** `CompositorActor` decodează atât combinațiile standard `Alt+...` (emise nativ de tastaturile USB HID și de secvențele cu prefix `ESC` într-o fereastră de `40 ms`), cât și codurile ASCII pe un singur octet (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). Astfel, navigarea între ferestre funcționează impecabil chiar și atunci când emulatorul de terminal de pe mașina gazdă interceptează local `Alt+Tab` pe o conexiune serială UART cu 3 fire.
+> **Suport dublu pentru scurtături `Alt+...` și `Ctrl+...`:** `klastwm_core::AnsiChordDecoder` decodează atât combinațiile standard `Alt+...` (emise nativ de tastaturile USB HID și de secvențele cu prefix `ESC` într-o fereastră de `35 ms`), cât și codurile ASCII pe un singur octet (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). Astfel, navigarea între ferestre funcționează impecabil chiar și atunci când emulatorul de terminal de pe mașina gazdă interceptează local `Alt+Tab` pe o conexiune serială UART cu 3 fire.
 
 ### Fereastra de bun-venit la prima pornire și ecranul de oprire sigură
 
@@ -108,3 +112,24 @@ Lansat prin **`edit <cale_fișier>`**, **`KlastEditActor`** (`crates/services/sr
 | **Command** | `:exec <verb>` | Execută verbe integrate Acme: **`wc`** (statistici linii/cuvinte/octeți), **`sort`** (ordonare alfabetică a liniilor), **`trim`** (eliminare spații de la capătul rândurilor), **`upper`** / **`lower`** (majuscule/minuscule pe linia curentă) sau **`toggle`** (comută layout-ul `KlastWM`). |
 
 > **Trucul contextual `Exec` în stil Plan 9 Acme:** Dacă plasați cursorul pe o linie din document care conține un verb recunoscut (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload` sau `Close`) și apăsați **`Ctrl+E`** (sau activați butonul `[ Exec ]` din bara de sus), `KlastEdit` execută direct acea comandă!
+
+---
+
+## 4.5 Suita integrată de jocuri clasice Arcade (`ArcadeActor`)
+
+Pentru a demonstra fluiditatea modelului cooperativ cu actori și a oferi o pauză recreativă direct în `KlastWM`, KlastOS include patru jocuri grafice clasice scrise 100% în Rust `#![no_std]`, încapsulate în **`ArcadeActor<R: RngSource>`** (`crates/services/src/arcade/`).
+
+### Buclă cooperativă neblocantă la 40 Hz și scoruri persistente pe FAT32
+
+- **Execuție izolată în fereastră proprie:** Fiecare joc deschide un `WindowId` dedicat în `CompositorActor`, primește evenimente `Message::SerialRx` doar când fereastra sa este focalizată și își actualizează fizica la bătăile `Message::Tick` (`40 Hz`), trimițând liste `DrawList` compacte. Terminalele alăturate, scripturile și stiva de rețea rămân complet responsive în timpul jocului.
+- **Clasament persistent în `/highscores.txt`:** Comanda **`games`** (sau **`arcade`**) din `ShellActor` afișează catalogul celor patru jocuri și recordurile salvate în `/highscores.txt`. Ori de câte ori un jucător depășește recordul existent (sau închide fereastra / oprește sistemul), `ArcadeActor` salvează tabela actualizată `HighScoreTable` prin `StorageActor` (`StorageCmd::WriteFile`).
+
+### Catalogul jocurilor integrate și comenzile din tastatură
+
+| Comandă CLI | Joc și mecanică | Taste specifice și comune |
+| :--- | :--- | :--- |
+| **`snake`** | **Snake clasic în stil Nokia:** Șarpe pe grilă cu viteză progresivă, hrană generată prin `RngSource`, comutare între pereți solizi sau cu trecere pe partea opusă și paletă verde LCD retro. | `WASD` / `Săgeți` direcție; **`Tab`** comută pereții (wrap/solid); **`C`** comută paleta LCD Verde / Midnight. |
+| **`tetris`** | **Blocuri căzătoare 10 × 20:** Generator standard 7-bag (`I, O, T, S, Z, J, L`), rotație cu *wall-kick*, piesă-umbră (*ghost*), previzualizarea piesei următoare și scor progresiv pe linii (Single..Tetris). | `Stânga`/`Dreapta` (`A`/`D`) mutare; `Sus`/`W`/`Space` rotație; `Jos`/`S` coborâre; **`Enter`** cădere instantanee. |
+| **`pong`** | **Tenis cu palete (1P și 2P):** Mod **1 Jucător contra AI inteligent** (3 niveluri de dificultate) sau **2 Jucători local** la aceeași tastatură, reflexie unghiulară pe paletă, meci până la 11 puncte. | **`Space`** serviciu; **`M`** comută 1P / 2P; **`Tab`** schimbă dificultatea AI; `W`/`S` paleta stângă, `Sus`/`Jos` paleta dreaptă. |
+| **`batty`** *(sau `breakout`)* | **Arkanoid / Spărgătorul de cărămizi:** Zid multicolor cu cărămizi blindate (lovituri multiple), fizică de ricoșeu pe paletă, 3 vieți și 4 niveluri progresive. | `Stânga`/`Dreapta` (`A`/`D`) mișcă paleta; **`Space`** lansează mingea. |
+| *(Toate cele 4)* | **Taste universale `ArcadeActor`:** Funcționează identic pe UART și tastaturi USB HID și răspund curat la `SystemCmd::PrepareShutdown`. | **`P`** Pauză / Reluare • **`R`** Reîncepere • **`Q`** sau **`Esc`** Închidere fereastră (`Alt+M` comută pe tot ecranul). |

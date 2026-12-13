@@ -80,9 +80,18 @@ Unlike desktop PCs that boot via UEFI/BIOS on the main CPU, Broadcom BCM283x Ras
   brew install rust lld llvm qemu python3 typst
   ```
 
-### Compiling Both Kernel Images & the 64 MiB FAT32 Image
+### Cloning with Submodules & Compiling Both Kernel Images
+
+Because KlastOS pulls in `klast-core` (`vendor/klast`) and `klastwm-core` (`vendor/klastwm`) as Git submodules from the `klast-os` GitHub Organization, clone recursively (or initialize submodules in an existing checkout) before building:
 
 ```bash
+# Clone KlastOS together with vendor/klast and vendor/klastwm submodules
+git clone --recurse-submodules https://github.com/klast-os/klastOS.git
+cd klastOS
+
+# (If you already cloned without --recurse-submodules:)
+git submodule update --init --recursive
+
 # Build ARMv6 (kernel.img), AArch64 (kernel8.img), and 64 MiB MBR+FAT32 sd.img
 make build
 
@@ -138,3 +147,52 @@ make run-net-rpi-zero2
 
 - **Live SLIP Transport (`v0.1.0` Built-in):** `NetActor` binds `SlipNetDevice` over `MiniUart` (`UART1`) at 115,200 8N1 (`MAC 02:4b:4c:53:54:01`, IPv4 `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`). When paired with `python3 tools/slip_gateway.py` over a host USB-UART cable or QEMU named pipe, KlastOS performs live DNS lookups, SNTPv4 clock synchronization, ICMP ping, HTTP/1.1, and full **TLS 1.3** HTTPS fetches (`klast https://en.wikipedia.org/wiki/Microkernel`). Even with zero host cable attached, `SlipNetDevice` includes an embedded virtual responder answering `klastos.host` over HTTP and TLS 1.3 for offline verification!
 - **USB Ethernet Gadget (`CDC-ECM` over Synopsys DWC2 OTG — Hardware Deployment):** Because `NetActor<D: NetDevice, R, C>` is generic over `klastos_hal::NetDevice`, plugging the Raspberry Pi Zero's `USB` data micro-USB port into a macOS or Linux laptop (with a DWC2 `CDC-ECM` `NetDevice` implementation) exposes a standard plug-and-play virtual Ethernet NIC (`usb0` on Linux, `enX` USB LAN on macOS). Simply enable Internet Sharing on macOS (*System Settings -> General -> Sharing -> Internet Sharing*) or `nmcli connection modify usb0 ipv4.method shared` on Linux, and KlastOS automatically acquires an IPv4 lease and NTP timestamp via `smoltcp` DHCPv4.
+
+---
+
+## 2.5 Starter How-To: Your First 10 Minutes in KlastOS
+
+Once KlastOS finishes its 1.2-second Mochi boot splash on QEMU (`make run-net-rpi-zero2`) or physical Raspberry Pi hardware, everything in the operating system is driven smoothly from the keyboard without mouse clutter or overlapping pop-ups. Follow this five-step tour to navigate **`KlastWM`**, read manuals and web pages in **`klast`**, write code in **`KlastEdit`**, launch **Arcade games**, and power off safely:
+
+### Step 1 — First-Boot Welcome Guide & System Overview
+
+1. **Dismiss (or Re-Open) the Welcome Modal:** On a fresh SD card (`/.welcomed` absent), **Mochi's Welcome & Quick-Start Guide** appears centered over the desktop. Read the shortcut summary, then press **`Enter`**, **`Space`**, or **`Esc`** to dismiss it and focus `[#1] shell - KlastOS Terminal`. You can re-open this cheat-sheet anytime by typing `welcome` (or `guide`).
+2. **Inspect Your Running Machine:** At the `klastos> ` prompt, run:
+   ```text
+   klastos> klastfetch
+   klastos> ps
+   klastos> ls
+   ```
+   `klastfetch` displays Mochi's `96 × 96` emblem alongside board, window, actor, and heap stats; `ps` lists all live actors (`telemetry`, `storage`, `wifi-fw`, `net`, `gpio`, `compositor`, `shell`) and their exact heap ownership; `ls` shows the FAT32 root (`/examples`, `/manual`, `/os-manual`, `/firmware`, `bookmarks.md`, `highscores.txt`, `welcome.txt`). Type `top` for a live 2 Hz dashboard (`q` to return).
+
+### Step 2 — Navigating Tiles, Layouts & Workspaces in `KlastWM`
+
+`KlastWM` arranges every application automatically so windows never hide behind one another:
+
+- **Open Multiple Windows Side-by-Side (`56% : 44%` Master-Stack):** Press **`Alt+Enter`** (or run `wm term`) to spawn a second terminal. Window `#1` takes the left `56%` **Master** column while newer windows stack cleanly on the right `44%` **Stack** column.
+- **Move Keyboard Focus & Promote Windows:**
+  - Press **`Alt+Tab`**, **`Alt+j` / `Alt+k`**, or serial-safe **`Ctrl+N`** to move the glowing cyan focus border between open tiles (the active tab is marked with `*` in the top `26 px` bar).
+  - Press **`Alt+z`** (`wm zoom`) to swap the currently focused stack window into the large left Master pane, or **`Alt+h` / `Alt+l`** (`wm mfact -/+`) to shrink or widen the Master column dynamically.
+- **Full-Screen Monocle & Virtual Workspace Tags (`1..9`):**
+  - Press **`Alt+M`** (or **`Ctrl+T`**) whenever you want the focused editor, manual, or game to fill 100% of the screen (`[M] MONOCLE`); press **`Alt+M`** again to return to side-by-side tiling (`[]= TILING`).
+  - Press **`Alt+1` .. `Alt+9`** (`wm tag <1..9>`) to switch across nine independent workspace tags, and press **`Alt+Q`** to close any focused secondary window (the primary shell `WindowId(1)` is protected against accidental closure).
+
+### Step 3 — Reading Manuals & Browsing the Web Coherently with `klast`
+
+`klast` unifies offline SD-card documentation and encrypted TLS 1.3 web browsing inside one distraction-free reader:
+
+1. **Launch `klast` Beside Your Terminal:** Run `klast` (opens `/bookmarks.md` in a new tiled window and focuses it automatically) or pass a target directly:
+   ```text
+   klastos> klast /os-manual/index.md
+   ```
+2. **Scroll & Follow Numbered Links:** Scroll with **`j` / `k`** (or `Up` / `Down`), page through chapters with **`Space`** / **`u`**, and jump to any `[1]`, `[2]`, ... badge by pressing **`g`**, typing the link number, and pressing **`Enter`**. Press **`b`** (or `Backspace`) to step back in history.
+3. **Browse Live HTTPS Sites & Save Offline Bookmarks:** When booted with SLIP/network connectivity (`make run-net-rpi-zero2`), press **`o`**, enter a URL such as `https://en.wikipedia.org/wiki/Actor_model`, and press **`Enter`**. `klast-core` automatically strips tracking parameters, rewrites heavy portals to mobile/semantic HTML, and renders clean typography. Press **`s`** on any page to archive a clean Markdown copy under `/bookmarks/<slug>.md`, or **`q`** to close `klast` and return to your shell.
+
+### Step 4 — Editing Code (`KlastEdit`), Running KlastScript & Playing Arcade Games
+
+1. **Edit & Run a Program Side-by-Side:** Run `edit hello.ks` to tile `KlastEdit` next to your shell. Press **`i`** to enter `INSERT` mode, type `print("Hello from KlastOS!")`, press **`Esc`** to return to `NORMAL` mode, and save with **`Ctrl+S`** or `:w` (or press **`Tab`** to highlight the top Plan 9 Acme `[ Save | Reload | Exec | Close ]` bar!). Switch back to the shell with **`Alt+Tab`** and run `run hello.ks` — or try an interactive geometry lab with `run /examples/en/geometry.ks` (`Ctrl+C` stops any running script immediately).
+2. **Play Built-In Arcade Classics:** Run `games` to view your persistent `/highscores.txt` leaderboard, then launch **`snake`**, **`tetris`**, **`pong`**, or **`batty`**. Because each game runs as a cooperative 40 Hz `ArcadeActor`, you can play *Tetris* in the right tile while background actors and terminals keep humming smoothly (`P` pauses, `Q` or `Esc` quits).
+
+### Step 5 — Orderly Shutdown Before Unplugging Power
+
+Never pull the power cord while FAT32 writes may be in flight. From any terminal, run **`shutdown`** (or **`poweroff`**, or press **`Alt+Shift+Q`**): KlastOS stops active scripts and games, flushes the SD controller via `StorageActor`, and displays Mochi's confirmation screen (*"SD card synced. It is now safe to unplug your Raspberry Pi."*) before parking the CPU.

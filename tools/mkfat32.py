@@ -129,6 +129,9 @@ Welcome to `KlastBrowserActor` — a pure `#![no_std]` distraction-free HTML & M
 ## KlastOS System Architecture & User Manual (Volume I — EN / RO)
 
 - [KlastOS System Manual Hub (English & Romanian)](/os-manual/index.md)
+- [Starter How-To: First 10 Minutes in KlastOS & Installation (EN)](/os-manual/en/02_hardware_boot_and_install.md)
+- [Ghid Practic de Început: Primele 10 Minute în KlastOS (RO)](/os-manual/ro/02_hardware_boot_and_install.md)
+- [KlastWM, KlastEdit & Classic Arcade Games Suite (EN)](/os-manual/en/04_klastwm_and_graphical_apps.md)
 - [Preface & History of Actor Operating Systems (EN)](/os-manual/en/00_preface_and_history.md)
 - [Prefață și Istoria Sistemelor Bazate pe Actori (RO)](/os-manual/ro/00_preface_and_history.md)
 

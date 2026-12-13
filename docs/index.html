@@ -78,10 +78,11 @@
               <span>v0.1.0 "Mochi" &bull; #![no_std] Rust 2024 &bull; GNU GPLv3</span>
             </div>
             <h1 data-i18n-html="hero.title">Pure Actor Microkernel.<br><span class="accent">Zero POSIX Legacy.</span></h1>
-            <p class="hero-lead" data-i18n-html="hero.lead"><strong>KlastOS</strong> discards <code>fork()</code>, file descriptors, and shared-memory mutexes. Every subsystem—from the <strong>KlastWM</strong> tiling framebuffer compositor and <strong>TLS&nbsp;1.3</strong> network stack to <strong>FAT32</strong> storage, the Plan&nbsp;9 Acme-inspired <strong>KlastEdit</strong> modal editor, and <strong>KlastBrowser</strong>—runs as an isolated message-passing actor on bare-metal ARMv6 &amp; AArch64 silicon.</p>
+            <p class="hero-lead" data-i18n-html="hero.lead"><strong>KlastOS</strong> discards <code>fork()</code>, file descriptors, and shared-memory mutexes. Every subsystem—from the <strong>KlastWM</strong> tiling compositor (<code>klastwm-core</code>), <strong>TLS&nbsp;1.3</strong> network stack, and <strong>FAT32</strong> storage to <strong>KlastEdit</strong>, <strong>KlastBrowser</strong> (<code>klast-core</code>), the <strong>KlastScript</strong> language &amp; safe <strong>GPIO/OLED</strong> labs, and four <strong>Arcade</strong> classics—runs as an isolated message-passing actor on bare-metal ARMv6 &amp; AArch64 silicon.</p>
             <div class="cta-row">
               <a class="btn btn-primary" href="#quickstart" data-i18n="hero.ctaBuild">Build &amp; Boot in QEMU</a>
               <a class="btn btn-secondary" href="#desktop" data-i18n="hero.ctaCaptures">Explore Framebuffer Captures</a>
+              <a class="btn btn-secondary" href="https://github.com/klast-os/klastOS" target="_blank" rel="noopener" data-i18n="hero.ctaGithub">GitHub (klast-os) ↗</a>
               <a class="btn btn-secondary" href="#artwork" data-i18n="hero.ctaWallpapers">Mochi Wallpapers</a>
             </div>
           </div>
@@ -105,8 +106,8 @@
         <!-- Key Engineering Metrics -->
         <div class="metrics-strip">
           <div class="metric-card">
-            <div class="metric-value">639 KiB</div>
-            <div class="metric-label" data-i18n-html="metric.kernel.label">Stripped 64-bit <code>kernel8.img</code> (682 KiB ARMv6 <code>kernel.img</code>)</div>
+            <div class="metric-value">&lt; 1 MiB</div>
+            <div class="metric-label" data-i18n-html="metric.kernel.label">Stripped 64-bit <code>kernel8.img</code> (~848 KiB; ~917 KiB ARMv6 <code>kernel.img</code>)</div>
           </div>
           <div class="metric-card">
             <div class="metric-value" data-i18n="metric.mutexes.value">0 Mutexes</div>
@@ -114,7 +115,7 @@
           </div>
           <div class="metric-card">
             <div class="metric-value">forbid(unsafe)</div>
-            <div class="metric-label" data-i18n-html="metric.unsafe.label">Enforced across <code>klastos-hal</code>, <code>klastos-gfx</code> &amp; <code>klastos-services</code></div>
+            <div class="metric-label" data-i18n-html="metric.unsafe.label">Enforced across <code>hal</code>, <code>gfx</code>, <code>services</code>, <code>klastscript</code>, <code>klastwm-core</code> &amp; <code>klast-core</code></div>
           </div>
           <div class="metric-card">
             <div class="metric-value">TLS 1.3 + FAT32</div>
@@ -133,7 +134,7 @@
       <div class="container">
         <div class="section-header">
           <div class="section-kicker" data-i18n="desktop.kicker">Real Bare-Metal Framebuffer Captures</div>
-          <h2 data-i18n="desktop.title">Native Graphical Desktop in ~640 KiB</h2>
+          <h2 data-i18n="desktop.title">Native Graphical Desktop Under 1 MiB</h2>
           <p data-i18n-html="desktop.lead">Captured directly from the VideoCore IV linear framebuffer running <code>kernel8.img</code> in QEMU (<code>-M raspi3b</code>). Client actors never touch pixel memory—they submit retained <code>DrawList</code> commands to <code>CompositorActor</code>.</p>
         </div>
 
@@ -190,9 +191,9 @@
               <span class="actor-name">CompositorActor</span>
               <span class="actor-crate">compositor.rs</span>
             </div>
-            <p data-i18n-html="actor.compositor.desc"><code>KlastWM</code> window manager supporting <strong>Master-Stack Tiling</strong> and <strong>Monocle</strong> layouts, hardware Y-offset page-flipping, global shortcuts (<code>Ctrl+T</code>, <code>Ctrl+N</code>), and the step-by-step Mochi boot splash.</p>
+            <p data-i18n-html="actor.compositor.desc"><code>KlastWM</code> compositor powered by the shared <code>klastwm-core</code> submodule: <strong>Master-Stack</strong> &amp; <strong>Monocle</strong> layouts, 9 workspace tags (<code>Alt+1..9</code>), <code>Alt+Enter/Tab/z/M/Q</code>, First-Boot Welcome Guide, and Mochi Safe Power-Off.</p>
             <div class="actor-tags">
-              <span>DrawList IPC</span>
+              <span>klastwm-core</span>
               <span>1024&times;768 XRGB8888</span>
               <span data-i18n="actor.compositor.tag3">Double-Buffered</span>
             </div>
@@ -203,7 +204,7 @@
               <span class="actor-name">ShellActor</span>
               <span class="actor-crate">shell.rs</span>
             </div>
-            <p data-i18n-html="actor.shell.desc">Dual-head interactive terminal mirrored across UART0 and its <code>KlastWM</code> window. Includes <code>klastfetch</code>, UNIX-inspired file utilities (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), and the 2&nbsp;Hz <code>top</code> TUI.</p>
+            <p data-i18n-html="actor.shell.desc">Dual-head interactive terminal mirrored across UART0 and tiled <code>KlastWM</code> windows. Includes <code>welcome</code>, <code>klastfetch</code>, FAT32 utilities (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), <code>run</code>/<code>repl</code>, <code>games</code>, and 2&nbsp;Hz <code>top</code>.</p>
             <div class="actor-tags">
               <span>klastfetch</span>
               <span data-i18n="actor.shell.tag2">Live 2 Hz top</span>
@@ -229,11 +230,50 @@
               <span class="actor-name">KlastBrowserActor</span>
               <span class="actor-crate">browser.rs</span>
             </div>
-            <p data-i18n-html="actor.browser.desc">Native distraction-free HTML &amp; Markdown reader (<code>klast &lt;url|file&gt;</code>). Builds a clean <code>DomNode</code> AST, strips <code>&lt;script&gt;</code>, cookie banners, and <code>utm_*</code>/<code>fbclid</code> trackers, rewrites bloated sites, and exports Markdown bookmarks.</p>
+            <p data-i18n-html="actor.browser.desc">Distraction-free HTML, Markdown &amp; Gemtext reader (<code>klast &lt;url|file&gt;</code>) powered by the shared <code>klast-core</code> submodule. Strips <code>&lt;script&gt;</code>, cookie banners, and <code>utm_*</code>/<code>fbclid</code> trackers, rewrites bloated sites, and archives Markdown bookmarks.</p>
             <div class="actor-tags">
-              <span>DomNode AST</span>
+              <span>klast-core</span>
               <span data-i18n="actor.browser.tag2">Privacy Rewriter</span>
               <span>TLS 1.3 + FAT32</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">ScriptActor</span>
+              <span class="actor-crate">script.rs</span>
+            </div>
+            <p data-i18n-html="actor.script.desc">Executes <strong>KlastScript</strong> (<code>.ks</code>) bytecode in cooperative 256-step slices so infinite loops never freeze KlastOS (<code>Ctrl+C</code> interrupts). Features TUI dialogs, 2&times;4 Braille &amp; pixel plane geometry (<code>geo_*</code>), and SD file I/O.</p>
+            <div class="actor-tags">
+              <span>KlastScript VM</span>
+              <span data-i18n="actor.script.tag2">2D Geometry</span>
+              <span data-i18n="actor.script.tag3">38 EN/RO Demos</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">GpioActor</span>
+              <span class="actor-crate">gpio.rs</span>
+            </div>
+            <p data-i18n-html="actor.gpio.desc">Physical-computing service enforcing a 19-pin safe 40-pin header allowlist. Drives digital LEDs/buttons, 50&nbsp;Hz <code>SG90</code> servo PWM, piezo audio tones, <code>DHT11/22</code> climate sensors, <code>HC-SR04</code> sonar, and <code>SSD1306</code> 128&times;64 I2C1 OLEDs.</p>
+            <div class="actor-tags">
+              <span data-i18n="actor.gpio.tag1">19-Pin Allowlist</span>
+              <span>PWM + Sensors</span>
+              <span>I2C1 OLED</span>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">ArcadeActor</span>
+              <span class="actor-crate">arcade/mod.rs</span>
+            </div>
+            <p data-i18n-html="actor.arcade.desc">Built-in 40&nbsp;Hz cooperative retro arcade suite running natively inside tiled <code>KlastWM</code> windows: Nokia-style <code>snake</code>, 10&times;20 <code>tetris</code>, 1P/2P <code>pong</code>, and <code>batty</code> brick-breaker with persistent FAT32 <code>/highscores.txt</code>.</p>
+            <div class="actor-tags">
+              <span>snake &bull; tetris</span>
+              <span>pong &bull; batty</span>
+              <span data-i18n="actor.arcade.tag3">FAT32 Scores</span>
             </div>
           </article>
 
@@ -255,10 +295,10 @@
               <span class="actor-name">StorageActor &amp; WifiFw</span>
               <span class="actor-crate">storage.rs</span>
             </div>
-            <p data-i18n-html="actor.storage.desc">Owns the Arasan EMMC/SDHC block driver and <code>embedded-sdmmc</code> FAT32 + VFAT LFN filesystem. Cooperatively streams up to 512&nbsp;KiB <code>/firmware/</code> blobs in 2&nbsp;KiB chunks via <code>StorageCmd::ReadBlob</code> without stalling UI frames.</p>
+            <p data-i18n-html="actor.storage.desc">Owns Arasan EMMC/SDHC and <code>embedded-sdmmc</code> FAT32 + VFAT LFN. Streams <code>/firmware/</code> blobs in 2&nbsp;KiB <code>ReadBlob</code> chunks, persists <code>/.welcomed</code> &amp; <code>/highscores.txt</code>, and executes <code>FlushAndSync</code> on orderly <code>shutdown</code>.</p>
             <div class="actor-tags">
               <span>FAT32 + VFAT LFN</span>
-              <span data-i18n="actor.storage.tag2">Chunked ReadBlob</span>
+              <span data-i18n="actor.storage.tag2">FlushAndSync</span>
               <span>CYW43430/43436</span>
             </div>
           </article>
@@ -280,7 +320,7 @@
           <div class="arch-diagram">
             <div class="window-titlebar">
               <span data-i18n="arch.diagramTitle">▶ [workspace] KlastOS Crate Topology</span>
-              <span class="focus-badge" data-i18n="arch.diagramBadge">9 Crates • Edition 2024</span>
+              <span class="focus-badge" data-i18n="arch.diagramBadge">10 Crates + 2 Submodules • Rust 2024</span>
             </div>
             <div class="arch-layers">
               <div class="layer-box">
@@ -290,33 +330,34 @@
                 </div>
                 <p class="layer-desc">
                   <code>CompositorActor</code>, <code>ShellActor</code>, <code>KlastEditActor</code>,
-                  <code>KlastBrowserActor</code>, <code>NetActor</code>, <code>StorageActor</code>,
+                  <code>KlastBrowserActor</code>, <code>ArcadeActor</code>, <code>ScriptActor</code>,
+                  <code>GpioActor</code>, <code>NetActor</code>, <code>StorageActor</code>,
                   <code>WifiBootstrapActor</code>, <code>TelemetryActor</code>
                 </p>
               </div>
 
               <div class="layer-box mint">
                 <div class="layer-title">
-                  <span>klastos-gfx + build.rs</span>
-                  <span>#![forbid(unsafe_code)]</span>
+                  <span>klastwm-core + klast-core + klastscript</span>
+                  <span data-i18n="arch.layer.sharedTag">Git Submodules + VM</span>
                 </div>
-                <p class="layer-desc" data-i18n-html="arch.layer.gfx">Zero-dependency 2D software rasterizer, 8×16 bitmap font, <code>splash.rs</code> theme-aware alpha blitter, and compile-time JPEG → Lanczos3 <code>.alpha</code> generator.</p>
+                <p class="layer-desc" data-i18n-html="arch.layer.shared">Shared <code>#![no_std]</code> engines from <code>vendor/klastwm</code> (Linux/BSD WM) &amp; <code>vendor/klast</code> (cross-platform reader), plus the zero-dependency <code>klastos-klastscript</code> lexer, AST parser &amp; bytecode VM.</p>
               </div>
 
               <div class="layer-box">
                 <div class="layer-title">
-                  <span>klastos-kernel</span>
-                  <span data-i18n="arch.layer.kernelTag">16 MiB Arena + Scheduler</span>
+                  <span>klastos-gfx + build.rs</span>
+                  <span>#![forbid(unsafe_code)]</span>
                 </div>
-                <p class="layer-desc" data-i18n="arch.layer.kernel">Cooperative actor scheduler, typed bounded IPC queues, and coalescing free-list global allocator with exact per-actor heap attribution &amp; IPC byte transfer.</p>
+                <p class="layer-desc" data-i18n-html="arch.layer.gfx">Zero-dependency 2D software rasterizer, 8×16 bitmap &amp; Braille font, 128×64 OLED canvas, <code>splash.rs</code> blitter, and compile-time JPEG → Lanczos3 generator.</p>
               </div>
 
               <div class="layer-box mint">
                 <div class="layer-title">
-                  <span>klastos-hal</span>
-                  <span>#![forbid(unsafe_code)]</span>
+                  <span>klastos-kernel + klastos-hal</span>
+                  <span data-i18n="arch.layer.kernelTag">16 MiB Arena + 7 HAL Traits</span>
                 </div>
-                <p class="layer-desc" data-i18n-html="arch.layer.hal">Pure hardware traits: <code>UartDevice</code>, <code>ClockSource</code>, <code>RngSource</code>, <code>FramebufferDevice</code>, <code>NetDevice</code>, <code>BlockDevice</code>.</p>
+                <p class="layer-desc" data-i18n-html="arch.layer.kernel">Cooperative actor scheduler, bounded typed IPC queues, per-actor heap attribution, and 7 pure HAL traits (<code>Uart</code>, <code>Clock</code>, <code>Rng</code>, <code>Framebuffer</code>, <code>Gpio</code>, <code>Net</code>, <code>BlockDevice</code>).</p>
               </div>
 
               <div class="layer-box amber">
@@ -324,7 +365,7 @@
                   <span>bcm283x + arch-{arm,aarch64} + bsp-{rpi-zero,rpi3}</span>
                   <span data-i18n="arch.layer.siliconTag">Silicon &amp; Boot</span>
                 </div>
-                <p class="layer-desc" data-i18n-html="arch.layer.silicon">Self-relocating <code>boot.s</code>, VFPv2/NEON init, EL2→EL1 drop, PL011/Mini-UART, 1&nbsp;MHz System Timer, Hardware TRNG, VideoCore IV Mailbox FB &amp; Arasan EMMC.</p>
+                <p class="layer-desc" data-i18n-html="arch.layer.silicon">Self-relocating <code>boot.s</code>, VFPv2/NEON init, EL2→EL1 drop, PL011/Mini-UART, 1&nbsp;MHz Timer, TRNG, VideoCore IV FB, GPIO/PWM/I2C1 &amp; Arasan EMMC.</p>
               </div>
             </div>
           </div>
@@ -336,8 +377,10 @@
               <span class="focus-badge">FOCUS 70x22</span>
             </div>
             <div class="repl-presets">
+              <button class="preset-chip" type="button" data-cmd="welcome">welcome</button>
               <button class="preset-chip" type="button" data-cmd="klastfetch">klastfetch</button>
               <button class="preset-chip" type="button" data-cmd="ps">ps</button>
+              <button class="preset-chip" type="button" data-cmd="games">games</button>
               <button class="preset-chip" type="button" data-cmd="fw status">fw status</button>
               <button class="preset-chip" type="button" data-cmd="ls">ls</button>
               <button class="preset-chip" type="button" data-cmd="net status">net status</button>
@@ -425,8 +468,14 @@
               </tr>
               <tr>
                 <td class="mono"><strong data-i18n="hw.m7.label">Milestone 7</strong></td>
-                <td data-i18n-html="hw.m7.sub">Native <code>CYW43430</code> / <code>CYW43436</code> SDIO Wi-Fi Driver Actor (<code>ReadBlob</code> sequencer ready)</td>
-                <td data-i18n="hw.m7.target">Raspberry Pi Zero W &amp; Pi Zero 2 W On-Board Wi-Fi</td>
+                <td data-i18n-html="hw.m7.sub"><code>KlastScript</code> VM, <code>GpioActor</code> (PWM/Sensors/OLED), 4-Game <code>ArcadeActor</code> &amp; <code>klastwm</code>/<code>klast</code> Submodules</td>
+                <td data-i18n-html="hw.m7.target">ARMv6K &amp; AArch64 + Cross-Platform <code>klast-os</code> Org Cores</td>
+                <td><span class="status-pill status-done" data-i18n="hw.status.done">Implemented</span></td>
+              </tr>
+              <tr>
+                <td class="mono"><strong data-i18n="hw.m8.label">Milestone 8</strong></td>
+                <td data-i18n-html="hw.m8.sub">Native <code>CYW43430</code> / <code>CYW43436</code> SDIO Wi-Fi Driver Actor (<code>ReadBlob</code> sequencer ready)</td>
+                <td data-i18n="hw.m8.target">Raspberry Pi Zero W &amp; Pi Zero 2 W On-Board Wi-Fi</td>
                 <td><span class="status-pill status-next" data-i18n="hw.status.next">Firmware Pipeline Ready</span></td>
               </tr>
               <tr>
@@ -538,11 +587,14 @@
         <div class="quickstart-grid">
           <div class="code-card">
             <div class="code-card-head">
-              <span data-i18n="qs.build.title">1. Build ARMv6 + AArch64 Kernels &amp; FAT32 SD Image</span>
+              <span data-i18n="qs.build.title">1. Clone with Submodules &amp; Build ARMv6 + AArch64 Kernels</span>
               <button class="copy-btn" type="button" data-copy-target="cmd-build" data-i18n="qs.copy">Copy</button>
             </div>
-            <pre><code id="cmd-build" data-i18n="qs.build.code"># Compiles kernel.img (ARMv6) + kernel8.img (AArch64)
-# and generates Mochi alpha masks via crates/gfx/build.rs
+            <pre><code id="cmd-build" data-i18n="qs.build.code"># Clone KlastOS together with vendor/klast &amp; vendor/klastwm submodules
+git clone --recurse-submodules https://github.com/klast-os/klastOS.git
+cd klastOS
+
+# Compiles kernel.img (ARMv6) + kernel8.img (AArch64) + 64 MiB FAT32 sd.img
 make build
 
 # Optional: populate /firmware/ on sd.img with CYW43430/43436 blobs
@@ -563,6 +615,43 @@ make run-net-rpi-zero
 # Headless UART-only mode
 make run-rpi-zero2 QEMU_DISPLAY="-display none"</code></pre>
           </div>
+        </div>
+
+        <div class="actors-grid" style="margin-top: 1.4rem;">
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">klast-os/klastOS</span>
+              <span class="actor-crate" data-i18n="eco.os.badge">Microkernel</span>
+            </div>
+            <p data-i18n-html="eco.os.desc">Complete bare-metal operating system repository integrating <code>vendor/klastwm</code> and <code>vendor/klast</code> as Git submodules alongside <code>KlastScript</code>, <code>GpioActor</code>, and <code>ArcadeActor</code>.</p>
+            <div class="cta-row" style="margin-bottom: 0;">
+              <a class="dl-link" href="https://github.com/klast-os/klastOS" target="_blank" rel="noopener" data-i18n="eco.os.link">klastOS Repository ↗</a>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name">klastwm &amp; klast</span>
+              <span class="actor-crate" data-i18n="eco.sub.badge">Submodules</span>
+            </div>
+            <p data-i18n-html="eco.sub.desc">Standalone cross-platform repositories sharing their <code>#![no_std]</code> engines (<code>klastwm-core</code> &amp; <code>klast-core</code>) between KlastOS and Linux, BSD, macOS, and Windows desktops.</p>
+            <div class="cta-row" style="margin-bottom: 0;">
+              <a class="dl-link" href="https://github.com/klast-os/klastwm" target="_blank" rel="noopener">klastwm ↗</a>
+              <a class="dl-link" href="https://github.com/klast-os/klast" target="_blank" rel="noopener">klast ↗</a>
+            </div>
+          </article>
+
+          <article class="actor-card">
+            <div class="actor-header">
+              <span class="actor-name" data-i18n="eco.docs.name">2-Volume Manuals</span>
+              <span class="actor-crate">EN &bull; RO</span>
+            </div>
+            <p data-i18n-html="eco.docs.desc">Bilingual <strong>System Architecture &amp; User Manual</strong> (Vol.&nbsp;I) and <strong>KlastScript &amp; Electronics Textbook</strong> (Vol.&nbsp;II)—bundled on <code>sd.img</code> and published as 6&times;9 print-ready PDFs.</p>
+            <div class="cta-row" style="margin-bottom: 0;">
+              <a class="dl-link" href="https://github.com/klast-os/klastOS/blob/main/docs/os-manual/index.md" target="_blank" rel="noopener" data-i18n="eco.docs.read">Read Online ↗</a>
+              <a class="dl-link" href="https://github.com/klast-os/klastOS/releases/latest" target="_blank" rel="noopener" data-i18n="eco.docs.link">Download Print PDFs ↗</a>
+            </div>
+          </article>
         </div>
       </div>
     </section>

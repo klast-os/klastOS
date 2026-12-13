@@ -232,7 +232,8 @@ Gândește-te la o **cutie japoneză Bento** cu compartimente perfecte sau la pl
 
 | Scurtătură / Bară | Ce face |
 | :--- | :--- |
-| **`Alt+Tab`** | **Schimbă fereastra activă:** Mută chenarul luminos de pe o fereastră pe următoarea *(Sfat: `Ctrl+N` face același lucru și prin conexiune serială!)*. |
+| **`Alt+Tab`** *(sau `Alt+j`/`k`)* | **Schimbă fereastra activă:** Mută chenarul luminos de pe o fereastră pe următoarea *(Sfat: `Ctrl+N` face același lucru și prin conexiune serială!)*. |
+| **`Alt+z`** / **`Alt+1..9`** | **Zoom și Spații de lucru:** **`Alt+z`** aduce fereastra activă în panoul mare din stânga, iar **`Alt+1`..`Alt+9`** schimbă între 9 birouri virtuale! |
 | **`Alt+M`** | **Modul Monocle (Ecran complet):** Mărește fereastra activă pe **tot ecranul** (`[M] MONOCLE`); apasă din nou **`Alt+M`** ca să revii la mozaicul alăturat (`[]= TILING`) *(Sfat: funcționează și `Ctrl+T`!)*. |
 | **`Alt+Enter`** | **Deschide un Terminal Nou:** Deschide o fereastră nou-nouță de terminal `klastos>` alături de aplicațiile active! |
 | **`Alt+Q`** | **Închide fereastra activă:** Închide curat aplicația curentă *(poți apăsa și `q` în `klast` sau `:q` în `KlastEdit`)*. |

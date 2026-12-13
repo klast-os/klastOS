@@ -80,7 +80,7 @@ Fluxul de comenzi wireless asociat (`v0.1.0` peste SLIP/QEMU folosește direct `
 
 ## 5.3 Ghid de utilizare: Browserul Web și Markdown `klast`
 
-Lansat prin **`klast [url_sau_cale]`** (alias `browser`), **`KlastBrowserActor`** (`crates/services/src/browser.rs`) este portarea nativă `#![no_std]` a motorului minimalist de lectură `klast`. Apelat fără argumente, `klast` deschide `/bookmarks.md`, oferind acces rapid la **Manualul de Sistem KlastOS** (`/os-manual/`), la **Manualul de Programare KlastScript** (`/manual/`) și la pagini web HTTPS.
+Lansat prin **`klast [url_sau_cale]`** (alias `browser`), **`KlastBrowserActor`** (`crates/services/src/browser.rs`) integrează motorul `#![no_std]` + `alloc` **`klast-core`** (`vendor/klast/crates/klast-core`, menținut în submodulul independent `https://github.com/klast-os/klast` și partajat cu browserul multiplatformă `klast` pentru Linux, BSD, macOS și Windows). Acesta parsează nativ documente **HTML, Markdown și Gemtext**, calculează așezarea în pagină prin `klast_core::layout_document` în paleta `MIDNIGHT_READER` și trimite liste `DrawList` către `CompositorActor`. Apelat fără argumente, `klast` deschide `/bookmarks.md`, oferind acces rapid la **Manualul de Sistem KlastOS** (`/os-manual/`), la **Manualul de Programare KlastScript** (`/manual/`) și la pagini web HTTPS.
 
 ### Filtrarea automată a parametrilor de urmărire și rescrierea domeniilor greoaie
 

@@ -8,3 +8,5 @@
 /firmware
 __pycache__/
 .DS_Store
+._*
+/_site

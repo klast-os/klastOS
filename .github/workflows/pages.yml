@@ -1,44 +1,62 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Deploys the static KlastOS landing page (`./docs`) to GitHub Pages.
-# Note: `./docs` also works out-of-the-box with GitHub's classic
-# "Deploy from a branch -> main /docs" Pages setting.
+# Validates and deploys the static KlastOS bilingual landing page (`./docs`) to GitHub Pages.
+#
+# Repository setup requirement (one-time in GitHub UI):
+#   Settings -> Pages -> Build and deployment -> Source: "GitHub Actions"
+# (Note: `./docs` also remains directly compatible with "Deploy from a branch -> main /docs".)
 
 name: Deploy GitHub Pages
 
 on:
   push:
     branches: ["main"]
+  pull_request:
+    branches: ["main"]
     paths:
       - "docs/**"
+      - "tools/verify_pages_site.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: "pages"
+  group: "pages-${{ github.event_name == 'pull_request' && github.run_id || 'main' }}"
   cancel-in-progress: false
 
 jobs:
-  deploy:
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  build:
+    name: Verify & Stage Static Site
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Configure GitHub Pages
-        uses: actions/configure-pages@v5
+      - name: Verify links, EN/RO i18n parity & stage clean _site bundle
+        run: python3 tools/verify_pages_site.py --stage _site
 
-      - name: Upload static site artifact (./docs)
+      - name: Upload GitHub Pages artifact (_site)
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "./docs"
+          path: "_site"
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        continue-on-error: true
 
       - name: Deploy to GitHub Pages
         id: deployment

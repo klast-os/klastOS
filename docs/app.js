@@ -196,14 +196,30 @@
       "  welcome             Open Quick-Start Cheat-Sheet Guide (Alt+... & CLI)",
       "  klastfetch          Display 96x96 Mochi badge & live system telemetry",
       "  ps                  Inspect active actors, states, queues & heap share",
+      "  games               List built-in Arcade classics & /highscores.txt",
       "  fw status           Check CYW43430/43436 SDIO firmware streaming state",
       "  ls                  List files on FAT32 SD/EMMC volume (StorageActor)",
       "  net status          Inspect smoltcp IPv4, DNS, TLS 1.3 & BCM283x TRNG",
       "  edit /welcome.txt   Open modal KlastEditActor with Plan 9 Acme tag bar",
-      "  klast /bookmarks.md Open native KlastBrowserActor HTML/Markdown reader",
+      "  klast /bookmarks.md Open native KlastBrowserActor (klast-core) reader",
       "  shutdown            Flush FAT32 SD card & park CPU for safe power-off",
       "  clear               Clear terminal output"
     ].join("\n"),
+    games: [
+      "KlastOS Classic Arcade Suite (40 Hz ArcadeActor | /highscores.txt):",
+      "  snake    [High:  140]  Nokia-style grid Snake (Tab: walls, C: LCD green)",
+      "  tetris   [High: 2400]  10x20 Falling Tetrominoes (Space: rot, Enter: drop)",
+      "  pong     [High:   11]  1P vs Smart AI or 2P Local (M: 1P/2P, Tab: AI tier)",
+      "  batty    [High: 1850]  Arkanoid Brick-Breaker (multi-hit bricks, 4 stages)"
+    ].join("\n"),
+    snake:
+      "[KlastWM] spawned Window #4 ('KlastArcade — SNAKE') via klastwm-core Master-Stack layout (56:44)",
+    tetris:
+      "[KlastWM] spawned Window #4 ('KlastArcade — TETRIS') via klastwm-core Master-Stack layout (56:44)",
+    pong:
+      "[KlastWM] spawned Window #4 ('KlastArcade — PONG') via klastwm-core Master-Stack layout (56:44)",
+    batty:
+      "[KlastWM] spawned Window #4 ('KlastArcade — BATTY') via klastwm-core Master-Stack layout (56:44)",
     welcome: [
       "╔════════════════════════════════════════════════════════════════════╗",
       "║  (=^.^=)  Welcome to KlastOS v0.1.0 \"Mochi\"!  (Mascot: Mochi)      ║",
@@ -255,12 +271,14 @@
       "  NVRAM Config     : /firmware/brcmfmac43436-sdio.txt (1471 B, CRC32 OK)"
     ].join("\n"),
     ls: [
-      "drwxr-xr-x         0  2026-12-08 07:31  firmware/",
-      "drwxr-xr-x         0  2026-12-08 07:31  examples/",
-      "drwxr-xr-x         0  2026-12-08 07:31  manual/",
-      "drwxr-xr-x         0  2026-12-08 07:31  bookmarks/",
-      "-rw-r--r--       942  2026-12-08 07:31  welcome.txt",
-      "-rw-r--r--       786  2026-12-08 07:31  bookmarks.md"
+      "drwxr-xr-x         0  2026-12-13 07:31  firmware/",
+      "drwxr-xr-x         0  2026-12-13 07:31  examples/",
+      "drwxr-xr-x         0  2026-12-13 07:31  manual/",
+      "drwxr-xr-x         0  2026-12-13 07:31  os-manual/",
+      "drwxr-xr-x         0  2026-12-13 07:31  bookmarks/",
+      "-rw-r--r--      1942  2026-12-13 07:31  welcome.txt",
+      "-rw-r--r--      1890  2026-12-13 07:31  bookmarks.md",
+      "-rw-r--r--        76  2026-12-13 07:31  highscores.txt"
     ].join("\n"),
     "net status": [
       "NetActor (smoltcp 0.12 + embedded-tls 0.17 TLS 1.3):",

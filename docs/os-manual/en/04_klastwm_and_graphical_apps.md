@@ -4,9 +4,9 @@
 
 Traditional graphical desktops layer an application toolkit atop Wayland or X11 sockets, shared-memory pixel buffers (`shm_open`), kernel DRM/KMS drivers, and GPU shader pipelines—easily exceeding ten million lines of code before drawing a single rectangle.
 
-KlastOS achieves a crisp, tear-free `1024 × 768` (`32 bpp`) graphical workspace in a few thousand lines of `#![forbid(unsafe_code)]` Rust through **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`) and **`klastos-gfx`**:
+KlastOS achieves a crisp, tear-free `1024 × 768` (`32 bpp`) graphical workspace in a few thousand lines of `#![forbid(unsafe_code)]` Rust through **`CompositorActor<F: FramebufferDevice>`** (`crates/services/src/compositor.rs`, `ActorId(5)`), **`klastos-gfx`**, and the shared **`klastwm-core`** window-manager engine (`vendor/klastwm/crates/klastwm-core`, maintained in the standalone `https://github.com/klast-os/klastwm` submodule and reused by `klastwm` on Linux/BSD X11 & Wayland):
 
-1. **Retained Declarative `DrawList` IPC:** Application actors (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ScriptActor`, `DemoMonitorActor`) never touch framebuffer memory or allocate megabyte per-window bitmaps. Instead, each window owner builds a lightweight `DrawList` (`Vec<DrawCommand>`) using window-local `(0, 0)` coordinates and sends `Message::SubmitDrawList { window_id, draw_list }` to `CompositorActor`.
+1. **Retained Declarative `DrawList` IPC:** Application actors (`ShellActor`, `KlastEditActor`, `KlastBrowserActor`, `ArcadeActor`, `ScriptActor`, `DemoMonitorActor`) never touch framebuffer memory or allocate megabyte per-window bitmaps. Instead, each window owner builds a lightweight `DrawList` (`Vec<DrawCommand>`) using window-local `(0, 0)` coordinates and sends `Message::SubmitDrawList { window_id, draw_list }` to `CompositorActor`.
 2. **Seven Vector & Glyph `DrawCommand` Primitives (`crates/kernel/src/actor.rs`):**
    - `DrawCommand::Clear { color: u32 }` — Fills the window's content viewport with `0x00RRGGBB`.
    - `DrawCommand::FillRect { rect: Rect, color: u32 }` — Draws a clipped solid rectangle.
@@ -57,19 +57,23 @@ KlastOS achieves a crisp, tear-free `1024 × 768` (`32 bpp`) graphical workspace
 
 ## 4.3 Input Routing & Global Window Manager Shortcuts
 
-All keyboard bytes (`Message::SerialRx(u8)` from UART0 or USB HID keyboard translation) enter **`CompositorActor`** first. `CompositorActor` checks for global window-management chords before forwarding remaining bytes exclusively to the **currently focused window's owner actor**:
+All keyboard bytes (`Message::SerialRx(u8)` from UART0 or USB HID keyboard translation) enter **`CompositorActor`** first. Using `klastwm_core::AnsiChordDecoder` (`35 ms` `ESC` disambiguation window), `CompositorActor` checks for global window-management chords before forwarding remaining bytes exclusively to the **currently focused window's owner actor**:
 
 | Active Binding (`v0.1.0`) | Serial / Escape Encoding | CLI Equivalent | Action |
 | :--- | :--- | :--- | :--- |
 | **`Alt+Enter`** | `ESC` + `CR` (`0x1B 0x0D`) | `wm term` | Spawns a new tiled secondary `ShellActor` terminal window (`shell-2..N`). |
-| **`Alt+Tab`** or **`Ctrl+N`** | `ESC` + `Tab` / `0x0E` | `wm focus next` | Cycles keyboard focus to the next open window and raises it in Monocle mode. |
+| **`Alt+Tab`**, **`Alt+j`**, or **`Ctrl+N`** | `ESC` + `Tab`/`j` / `0x0E` | `wm focus next` | Cycles keyboard focus forward to the next open window on the active tag. |
+| **`Alt+k`** | `ESC` + `k` (`0x1B 0x6B`) | `wm focus prev` | Cycles keyboard focus backward to the previous open window. |
+| **`Alt+z`** | `ESC` + `z` (`0x1B 0x7A`) | `wm zoom` | Promotes (swaps) the currently focused stack window into the left Master pane. |
+| **`Alt+h`** / **`Alt+l`** | `ESC` + `h` / `ESC` + `l` | `wm mfact -` / `+` | Shrinks or expands the Master pane split width ratio dynamically. |
+| **`Alt+1` .. `Alt+9`** | `ESC` + `1`..`9` | `wm tag <1..9>` | Switches active virtual workspace tag (`1..=9` managed by `klastwm-core`). |
 | **`Alt+M`** or **`Ctrl+T`** | `ESC` + `m` / `0x14` | `wm layout toggle` | Toggles between **Master-Stack Tiling** (`[]=`) and **Monocle** (`[M]`) layouts. |
 | **`Alt+Q`** | `ESC` + `q` (`0x1B 0x71`) | `wm close <id>` | Closes the focused window (`WindowId(1)` primary shell is protected against accidental closure). |
 | **`Alt+Shift+Q`** or **`Ctrl+Alt+Del`** | `ESC` + `Q` / `ESC[3;7~` | `shutdown` / `poweroff` | Broadcasts `PrepareShutdown`, flushes FAT32 via `FlushAndSync`, and shows Mochi safe-unplug screen. |
 | **`Enter` / `Space` / `Esc`** *(modal)* | `0x0D` / `0x20` / `0x1B` | `welcome` / `guide` | Dismisses the **Welcome & Quick-Start Guide** modal (writing `/.welcomed` on first boot). |
 | — | — | `wm focus <id>` / `splash` | Focuses a specific `WindowId` directly / re-displays the `256 × 256` Mochi boot splash overlay. |
 
-> **Dual `Alt+...` and `Ctrl+...` Shortcut Support:** `CompositorActor` decodes both standard desktop `Alt+...` chords (emitted natively by USB HID keyboard adapters and terminal `ESC`-prefix sequences within a `40 ms` disambiguation window) and single-byte ASCII control chords (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). This guarantees effortless window management even when a host OS terminal emulator intercepts `Alt+Tab` locally before bytes reach a 3-wire serial UART cable.
+> **Dual `Alt+...` and `Ctrl+...` Shortcut Support:** `klastwm_core::AnsiChordDecoder` decodes both standard desktop `Alt+...` chords (emitted natively by USB HID keyboard adapters and terminal `ESC`-prefix sequences within a `35 ms` disambiguation window) and single-byte ASCII control chords (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). This guarantees effortless window management even when a host OS terminal emulator intercepts `Alt+Tab` locally before bytes reach a 3-wire serial UART cable.
 
 ### First-Boot Welcome Modal & Safe Power-Off Screen
 
@@ -108,3 +112,24 @@ Launched via **`edit <filepath>`**, **`KlastEditActor`** (`crates/services/src/e
 | **Command** | `:exec <verb>` | Runs built-in Acme buffer/WM verbs: **`wc`** (line/word/byte stats), **`sort`** (lexicographical line sort), **`trim`** (strip trailing whitespace), **`upper`** / **`lower`** (transform current line case), or **`toggle`** (toggle `KlastWM` tiling/monocle layout). |
 
 > **Acme Contextual `Exec` Trick:** If the cursor sits on a line inside your document containing a recognized Acme verb (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload`, or `Close`) and you press **`Ctrl+E`** (or trigger `[ Exec ]` in the top tag bar), `KlastEdit` executes that verb directly—bringing Plan 9's "text as interface" workflow to bare-metal Raspberry Pi!
+
+---
+
+## 4.5 Built-In Classic Arcade Games Suite (`ArcadeActor`)
+
+To showcase cooperative multi-actor responsiveness and give makers and students a joyful break right inside `KlastWM`, KlastOS ships four zero-dependency `#![no_std]` graphical classics implemented in **`ArcadeActor<R: RngSource>`** (`crates/services/src/arcade/`).
+
+### Cooperative Timer-Driven Architecture & Persistent High Scores
+
+- **Non-Blocking 40 Hz Game Loop:** Each launched game registers its own `WindowId` in `CompositorActor`, receives `Message::SerialRx` keyboard input only while focused, and advances game physics on `Message::Tick` (`40 Hz`) before submitting a lightweight `DrawList`. Adjacent tiled terminals, background scripts, and network services remain 100% responsive even during fast-paced gameplay.
+- **Persistent FAT32 Leaderboard (`/highscores.txt`):** Typing **`games`** (or **`arcade`**) in `ShellActor` lists all four games alongside their current record scores stored in `/highscores.txt`. Whenever a player beats a record (or exits/shuts down cleanly), `ArcadeActor` serializes the updated `HighScoreTable` to `StorageActor` (`StorageCmd::WriteFile`).
+
+### Catalog of Built-In Games & Controls
+
+| CLI Command | Game & Mechanics | Game-Specific & Shared Controls |
+| :--- | :--- | :--- |
+| **`snake`** | **Nokia-Style Grid Snake:** Growing block snake, `RngSource` food spawning, progressive speedups, solid vs. wrap-around arena walls, and classic monochrome green LCD mode. | `WASD` / `Arrows` steer; **`Tab`** toggles wrap/solid walls; **`C`** toggles Green LCD / Midnight palette. |
+| **`tetris`** | **10 × 20 Falling Blocks:** Standard 7-bag tetromino generator (`I, O, T, S, Z, J, L`), wall-kick rotation, landing ghost piece, next-piece preview box, and Single/Double/Triple/Tetris line-clear level scaling. | `Left`/`Right` (`A`/`D`) shift; `Up`/`W`/`Space` rotate; `Down`/`S` soft drop; **`Enter`** hard drop. |
+| **`pong`** | **Paddle Tennis (1P & 2P):** Supports **1-Player vs. Smart AI** (3 difficulty levels) and **2-Player Local** on one keyboard, angle deflection by paddle hit offset, first-to-11 match rules. | **`Space`** serve; **`M`** toggles 1P / 2P mode; **`Tab`** cycles AI difficulty; `W`/`S` Left Paddle, `Up`/`Down` Right Paddle. |
+| **`batty`** *(or `breakout`)* | **Arkanoid Brick-Breaker:** Multi-row colored brick wall with multi-hit armored bricks, paddle-offset ball reflection physics, 3 lives, and 4 progressive brick layouts. | `Left`/`Right` (`A`/`D`) move paddle; **`Space`** launches ball from paddle. |
+| *(All 4 Games)* | **Universal `ArcadeActor` Bindings:** Work identically across UART and USB HID keyboards, and respond cleanly to `SystemCmd::PrepareShutdown`. | **`P`** Pause / Resume • **`R`** Restart match • **`Q`** or **`Esc`** Close window (`Alt+M` toggles fullscreen). |

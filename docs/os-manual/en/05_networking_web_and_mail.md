@@ -80,7 +80,7 @@ Interactive CLI workflow once SDIO association is active (`v0.1.0` systems over 
 
 ## 5.3 User Guide: `klast` Distraction-Free Web & Markdown Browser
 
-Launched via **`klast [url_or_path]`** (alias `browser`), **`KlastBrowserActor`** (`crates/services/src/browser.rs`) is a native `#![no_std]` graphical port of the minimalist `klast` reader engine. Running `klast` with no arguments opens `/bookmarks.md`, providing instant links to both the **KlastOS System Manual** (`/os-manual/`) and the **KlastScript Programming Textbook** (`/manual/`), as well as HTTPS web endpoints.
+Launched via **`klast [url_or_path]`** (alias `browser`), **`KlastBrowserActor`** (`crates/services/src/browser.rs`) embeds the shared `#![no_std]` + `alloc` **`klast-core`** document engine (`vendor/klast/crates/klast-core`, maintained in the standalone `https://github.com/klast-os/klast` submodule and shared with the cross-platform `klast` desktop browser for Linux, BSD, macOS, and Windows). It natively parses **HTML, Markdown, and Gemtext** documents, lays them out via `klast_core::layout_document` using the `MIDNIGHT_READER` palette, and emits retained `DrawList` commands to `CompositorActor`. Running `klast` with no arguments opens `/bookmarks.md`, providing instant links to both the **KlastOS System Manual** (`/os-manual/`) and the **KlastScript Programming Textbook** (`/manual/`), as well as HTTPS web endpoints.
 
 ### Privacy Rewriter & Bloat Stripper
 

@@ -94,7 +94,7 @@ VENDOR_FLAGS       := $(OFFLINE_FLAG)
 
 SLIP_PIPE          ?= /tmp/klastos_slip
 
-.PHONY: all build sd-img manual-pdf os-manual-pdf wireo-pdf all-docs test-examples test-services fetch-firmware fetch-firmware-synthetic \
+.PHONY: all build sd-img manual-pdf os-manual-pdf wireo-pdf all-docs verify-pages test-examples test-services fetch-firmware fetch-firmware-synthetic \
         rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-net-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
         rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-net-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
         run run-net run-elf disasm check-nostd clean
@@ -118,9 +118,12 @@ os-manual-pdf:
 wireo-pdf:
 	bash tools/build_manual_pdf.sh --wireo
 
-all-docs:
+all-docs: verify-pages
 	bash tools/build_manual_pdf.sh --all
 	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
+
+verify-pages:
+	python3 tools/verify_pages_site.py
 
 # Host-side check that every examples/en/*.ks and examples/ro/*.ks parses and both sets match.
 # Runs cargo from outside the repo so the bare-metal defaults in .cargo/config.toml

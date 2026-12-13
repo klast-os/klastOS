@@ -16,9 +16,9 @@ POSIX and UNIX were designed in an era of multi-user time-sharing minicomputers 
 
 ---
 
-## 1.2 Workspace Crate Layering & Hardware Abstraction
+## 1.2 Workspace Crate Layering, Shared Submodule Cores & Hardware Abstraction
 
-The KlastOS workspace (`Cargo.toml`, Rust Edition `2024`, `GPL-3.0-only`) is organized into **10 strictly layered crates** so portable kernel logic and user services never depend on board-specific registers:
+The KlastOS workspace (`Cargo.toml`, Rust Edition `2024`, `GPL-3.0-only`) is organized into **10 strictly layered workspace crates plus 2 shared `#![no_std]` Git submodule cores** (`vendor/klast` and `vendor/klastwm`) so portable kernel logic, UI engines, and user services never depend on board-specific registers:
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -38,25 +38,31 @@ The KlastOS workspace (`Cargo.toml`, Rust Edition `2024`, `GPL-3.0-only`) is org
                     |  shell, compositor, storage, net,     |
                     |  browser, editor, arcade, script, gpio|
                     |        #![forbid(unsafe_code)]        |
-                    +-----+-------------+-------------+-----+
-                          |             |             |
-            +-------------+   +---------+---------+   +--------------+
-            |                 |                   |                  |
-  +---------+--------+ +------+-------+ +---------+--------+ +-------+--------+
-  |  crates/kernel   | |  crates/gfx  | |crates/klastscript| |crates/bcm283x  |
-  | Actor, Scheduler | | 2D Rasterizer| | Lexer, Parser, VM| | SoC MMIO: UART,|
-  | FreeListAllocator| | Braille/Font | | #![forbid(unsafe)| | EMMC,FB,RNG,   |
-  +---------+--------+ +------+-------+ +------------------+ | Timer,GPIO,Mbox|
-            \                 |                              +-------+--------+
-             \                |                                      /
-              +---------------+-------------------+-----------------+
-                                                  |
-                                     +------------+------------+
-                                     |       crates/hal        |
-                                     | Pure Traits, Zero Unsafe|
-                                     | #![forbid(unsafe_code)] |
-                                     +-------------------------+
+                    +--+----------+-----+------+---------+--+
+                       |          |            |         |
+   +-------------------+          |            |         +------------------+
+   |                              |            |                            |
++--v------------------+  +--------v--------+ +-v---------------+ +----------v--------+
+| Shared Submodules   |  |  crates/kernel  | |   crates/gfx    | |crates/klastscript |
+| - klastwm-core      |  | Actor,Scheduler | | 2D Rasterizer,  | | Lexer, Parser, VM |
+| - klast-core        |  | FreeListAlloc   | | Braille, OLED   | | #![forbid(unsafe)]|
+| #![forbid(unsafe)]  |  +--------+--------+ +--------+--------+ +----------+--------+
++---------------------+           \                   |                    /
+                                   +------------------+-------------------+
+                                                      |
+                                         +------------v------------+
+                                         |  crates/bcm283x -> hal  |
+                                         | SoC MMIO Drivers & Pure |
+                                         | #![forbid(unsafe)] HAL  |
+                                         +-------------------------+
 ```
+
+### Shared Cross-Platform Submodule Cores (`klast-os` Organization)
+
+Both the window manager (`KlastWM`) and the distraction-free web/Markdown reader (`klast`) originated as standalone projects before KlastOS and are maintained as independent repositories under the **`klast-os` GitHub Organization**, mounted inside KlastOS as Git submodules under `vendor/` (with `exclude = ["vendor/klast", "vendor/klastwm"]` in the root `Cargo.toml` so desktop host crates stay decoupled from bare-metal kernel builds):
+
+- **`klastwm-core` (`vendor/klastwm/crates/klastwm-core` — `https://github.com/klast-os/klastwm`):** Pure `#![no_std]` + `alloc` (`#![forbid(unsafe_code)]`) window-management engine shared between `CompositorActor` on bare-metal KlastOS and standalone `klastwm` on Linux/BSD (X11 & Wayland). Provides the `MasterStack` & `Monocle` tiling solver, 9 virtual workspace tags (`1..=9`), dynamic master-width (`mfact`) and zoom controls, the `35 ms` `AnsiChordDecoder` for UART/HID keyboard chords, `WelcomeGuideSpec`, and the `MIDNIGHT_SLATE` color palette.
+- **`klast-core` (`vendor/klast/crates/klast-core` — `https://github.com/klast-os/klast`):** Pure `#![no_std]` + `alloc` (`#![forbid(unsafe_code)]`) document and privacy engine shared between `KlastBrowserActor` on KlastOS and the standalone cross-platform `klast` reader (Linux, BSD, macOS, Windows). Provides URL tracker stripping (`utm_*`, `fbclid`, `gclid`), lightweight frontend rewriting (`wikipedia.org` $\rightarrow$ `m.wikipedia.org`, `reddit.com` $\rightarrow$ `old.reddit.com`), single-pass HTML/Markdown/Gemtext parsing (`DomNode`), Markdown archival (`dom_to_markdown`), pixel-accurate viewport layout (`layout_document`), and the `MIDNIGHT_READER` palette.
 
 ### The Seven Pure HAL Traits (`crates/hal`)
 

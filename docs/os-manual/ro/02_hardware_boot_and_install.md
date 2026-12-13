@@ -80,9 +80,18 @@ Spre deosebire de PC-urile clasice care pornesc prin BIOS/UEFI direct pe proceso
   brew install rust lld llvm qemu python3 typst
   ```
 
-### Compilarea ambelor nuclee și generarea imaginii FAT32 de 64 MiB
+### Clonarea cu submodule și compilarea ambelor nuclee
+
+Deoarece KlastOS integrează `klast-core` (`vendor/klast`) și `klastwm-core` (`vendor/klastwm`) ca submodule Git din organizația GitHub `klast-os`, clonați depozitul recursiv (sau inițializați submodulele într-o clonă existentă) înainte de compilare:
 
 ```bash
+# Clonează KlastOS împreună cu submodulele vendor/klast și vendor/klastwm
+git clone --recurse-submodules https://github.com/klast-os/klastOS.git
+cd klastOS
+
+# (Dacă ați clonat deja fără --recurse-submodules:)
+git submodule update --init --recursive
+
 # Construiește ARMv6 (kernel.img), AArch64 (kernel8.img) și imaginea MBR+FAT32 sd.img
 make build
 
@@ -138,3 +147,52 @@ make run-net-rpi-zero2
 
 - **Transportul SLIP activ (`v0.1.0` integrat):** `NetActor` utilizează `SlipNetDevice` peste `MiniUart` (`UART1`) la `115.200 8N1` (`MAC 02:4b:4c:53:54:01`, IPv4 `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`). Împreună cu puntea gazdă `python3 tools/slip_gateway.py`, KlastOS efectuează rezoluții DNS reale, sincronizare de ceas SNTPv4, ping ICMP, cereri HTTP/1.1 și conexiuni criptate **TLS 1.3** (`klast https://en.wikipedia.org/wiki/Microkernel`). Chiar și fără cablu conectat, `SlipNetDevice` include un portal virtual intern care răspunde pentru domeniul `klastos.host` pe HTTP și TLS 1.3!
 - **USB Ethernet Gadget (`CDC-ECM` peste controlerul Synopsys DWC2 OTG):** Deoarece `NetActor<D: NetDevice, R, C>` este complet generic peste trăsătura `klastos_hal::NetDevice`, conectarea portului micro-USB de date al plăcii Raspberry Pi Zero la un laptop macOS sau Linux (printr-un driver `NetDevice` `CDC-ECM`) expune o placă de rețea Ethernet virtuală standard (`usb0` pe Linux, `enX` pe macOS). Activând partajarea conexiunii (*Internet Sharing* pe macOS sau `ipv4.method shared` în NetworkManager pe Linux), KlastOS obține automat adresă IPv4 și ora exactă prin DHCPv4 și SNTPv4.
+
+---
+
+## 2.5 Ghid practic de început: Primele 10 minute în KlastOS
+
+Imediat după ecranul de pornire Mochi de 1,2 secunde (în QEMU cu `make run-net-rpi-zero2` sau pe o placă Raspberry Pi reală), întregul sistem poate fi controlat coerent și rapid direct din tastatură, fără ferestre suprapuse haotic. Urmați acest traseu în cinci pași pentru a stăpâni **`KlastWM`**, cititorul **`klast`**, editorul **`KlastEdit`**, **jocurile Arcade** și oprirea în siguranță:
+
+### Pasul 1 — Fereastra de bun-venit și explorarea sistemului
+
+1. **Închiderea (sau redeschiderea) ghidului Mochi:** Pe un card microSD proaspăt (unde `/.welcomed` nu există încă), se deschide centrat fereastra **Welcome & Quick-Start Guide**. După parcurgerea scurtăturilor, apăsați **`Enter`**, **`Space`** sau **`Esc`** pentru a intra în terminalul `[#1] shell - KlastOS Terminal`. Puteți reafișa oricând acest ghid tastând `welcome` (sau `guide`).
+2. **Primele comenzi de inspecție:** La promptul `klastos> `, rulați:
+   ```text
+   klastos> klastfetch
+   klastos> ps
+   klastos> ls
+   ```
+   `klastfetch` desenează emblema Mochi `96 × 96` alături de arhitectură, rezoluție, actori și memorie; `ps` afișează toți actorii activi (`telemetry`, `storage`, `wifi-fw`, `net`, `gpio`, `compositor`, `shell`) și memoria *heap* deținută de fiecare; `ls` listează rădăcina FAT32 (`/examples`, `/manual`, `/os-manual`, `/firmware`, `bookmarks.md`, `highscores.txt`, `welcome.txt`). Rulați `top` pentru monitorul live la 2 Hz (`q` pentru ieșire).
+
+### Pasul 2 — Navigarea între ferestre, moduri și spații în `KlastWM`
+
+`KlastWM` așază automat toate aplicațiile în mozaic (*tiling*), astfel încât nicio fereastră nu rămâne ascunsă:
+
+- **Ferestre alăturate (`56% : 44%` Master-Stack):** Apăsați **`Alt+Enter`** (sau comanda `wm term`) pentru a deschide un al doilea terminal. Prima fereastră ocupă coloana stângă **Master** (`56%`), iar ferestrele noi se împart egal în coloana dreaptă **Stack** (`44%`).
+- **Schimbarea focusului și promovarea ferestrelor:**
+  - Apăsați **`Alt+Tab`**, **`Alt+j` / `Alt+k`** sau **`Ctrl+N`** (compatibil și pe cablu serial UART) pentru a muta chenarul luminos cyan între ferestre (fereastra activă poartă simbolul `*` în bara superioară de `26 px`).
+  - Apăsați **`Alt+z`** (`wm zoom`) pentru a aduce fereastra focalizată în panoul principal Master, ori **`Alt+h` / `Alt+l`** (`wm mfact -/+`) pentru a îngusta sau lăți dinamic coloana Master.
+- **Modul Monocle (ecran complet) și cele 9 etichete de spațiu (`1..9`):**
+  - Apăsați **`Alt+M`** (sau **`Ctrl+T`**) când doriți ca editorul, manualul sau jocul curent să ocupe tot ecranul (`[M] MONOCLE`); apăsați din nou **`Alt+M`** pentru a reveni la vizualizarea alăturată (`[]= TILING`).
+  - Apăsați **`Alt+1` .. `Alt+9`** (`wm tag <1..9>`) pentru a comuta între cele nouă spații virtuale de lucru și **`Alt+Q`** pentru a închide fereastra secundară activă (terminalul primar `WindowId(1)` este protejat împotriva închiderii accidentale).
+
+### Pasul 3 — Citirea manualelor offline și navigarea Web cu `klast`
+
+Browserul `klast` reunește documentația locală de pe cardul SD și paginile web criptate TLS 1.3 într-o interfață curată, fără distrageri:
+
+1. **Deschiderea `klast` lângă terminal:** Rulați `klast` (deschide `/bookmarks.md` într-un panou alăturat) sau indicați direct un document:
+   ```text
+   klastos> klast /os-manual/index.md
+   ```
+2. **Derulare și salt prin linkuri numerotate:** Derulați cu **`j` / `k`** (sau săgețile `Sus` / `Jos`), avansați câte o pagină cu **`Space`** / **`u`** și urmați orice legătură **`[1]`**, **`[2]`**, ... apăsând **`g`**, tastând numărul și apăsând **`Enter`**. Tasta **`b`** (sau `Backspace`) revine la pagina anterioară.
+3. **Pagini HTTPS și salvare offline în Markdown:** Cu puntea de rețea activă (`make run-net-rpi-zero2`), apăsați **`o`**, introduceți o adresă precum `https://en.wikipedia.org/wiki/Actor_model` și apăsați **`Enter`**. Motorul `klast-core` elimină automat parametrii de urmărire și reclamele, afișând doar textul esențial. Apăsați **`s`** pentru a salva articolul curat în `/bookmarks/<slug>.md`, sau **`q`** pentru a închide `klast`.
+
+### Pasul 4 — Editare în `KlastEdit`, programe KlastScript și jocuri Arcade
+
+1. **Scrierea și rularea codului în paralel:** Rulați `edit salut.ks` pentru a deschide `KlastEdit` în dreapta terminalului. Apăsați **`i`** pentru modul `INSERT`, scrieți `print("Salut din KlastOS!")`, reveniți în `NORMAL` cu **`Esc`** și salvați cu **`Ctrl+S`** sau `:w` (ori apăsați **`Tab`** pentru a naviga în bara Plan 9 Acme `[ Save | Reload | Exec | Close ]`). Comutați în terminal cu **`Alt+Tab`** și rulați `run salut.ks` — sau explorați geometria interactivă cu `run /examples/ro/geometrie.ks` (`Ctrl+C` oprește instantaneu orice script).
+2. **Suita de jocuri clasice Arcade:** Tastați `games` pentru a vedea clasamentul salvat în `/highscores.txt`, apoi lansați **`snake`**, **`tetris`**, **`pong`** sau **`batty`**. Fiecare joc rulează cooperativ la 40 Hz în propria fereastră `KlastWM` fără a încetini restul sistemului (`P` pauză, `Q` sau `Esc` ieșire).
+
+### Pasul 5 — Oprirea ordonată înainte de deconectarea alimentării
+
+Pentru a proteja sistemul de fișiere FAT32 și scorurile salvate, încheiați întotdeauna sesiunea cu comanda **`shutdown`** (sau **`poweroff`**, ori scurtătura **`Alt+Shift+Q`**): KlastOS oprește actorii activi, sincronizează cardul SD prin `StorageActor` și afișează ecranul Mochi *„SD card synced. It is now safe to unplug your Raspberry Pi.”* înainte de oprirea procesorului.

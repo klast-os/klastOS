@@ -34,18 +34,20 @@
 | `settime [unix_epoch]` | `net` | Afișează sau setează manual ceasul UTC `KlastEpochClock`. |
 | `ping [telemetry\|<gazdă>]` | `telemetry` / `net` | Măsoară latența IPC internă (`telemetry`) sau trimite ICMPv4 Echo (`<gazdă>`). |
 | `fetch <http(s)://url>` | `net` | Efectuează o cerere HTTP/1.1 GET (peste TLS 1.3 pentru `https://`). |
-| `wm [list\|layout\|focus\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controlează ferestrele `KlastWM`, terminalele secundare, ghidul de bun-venit sau oprirea. |
+| `wm [list\|layout\|focus\|zoom\|mfact\|tag\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controlează ferestrele `KlastWM`, zoom/raport Master, etichetele `1..9`, terminalele secundare, ghidul sau oprirea. |
 | `splash` / `spawn <demo\|snake\|...>` | `compositor` / `app` | Afișează ecranul de boot Mochi / lansează o fereastră `DemoMonitorActor` sau `ArcadeActor`. |
 | `shutdown` *(sau `poweroff`, `halt`)* | `compositor` + `storage` | Oprește actorii (`PrepareShutdown`), sincronizează cardul FAT32 (`FlushAndSync`), afișează ecranul de deconectare și parchează CPU-ul. |
 
 ---
 
-## A.2 Scurtături de tastatură (`KlastWM`, `KlastEdit` și `KlastBrowser`)
+## A.2 Scurtături de tastatură (`KlastWM`, `KlastEdit`, `KlastBrowser` și `ArcadeActor`)
 
 | Context | Tastă / Combinație | Funcție |
 | :--- | :--- | :--- |
 | **Global (`KlastWM`)** | `Alt+Enter` (`ESC`+`CR`) | Deschide o fereastră nouă de terminal secundar `ShellActor` (`shell-2..N`). |
-| **Global (`KlastWM`)** | `Alt+Tab` sau `Ctrl+N` (`0x0E`) | Mută circular focusul tastaturii între ferestrele deschise. |
+| **Global (`KlastWM`)** | `Alt+Tab`, `Alt+j` sau `Ctrl+N` | Mută circular focusul tastaturii înainte între ferestrele deschise. |
+| **Global (`KlastWM`)** | `Alt+k` / `Alt+z` | Fereastra anterioară (`Alt+k`) / Promovează fereastra activă în panoul Master (`Alt+z`). |
+| **Global (`KlastWM`)** | `Alt+h` / `Alt+l` / `Alt+1..9` | Ajustare lățime Master (`mfact`) / Comutare între etichetele de spațiu (`1..=9`). |
 | **Global (`KlastWM`)** | `Alt+M` sau `Ctrl+T` (`0x14`) | Comută între **Tiling Master-Stack** (`56:44`) și **Monocle** (`[M]`). |
 | **Global (`KlastWM`)** | `Alt+Q` (`ESC`+`q`) | Închide fereastra activă non-primară (`WindowId(1)` este protejată). |
 | **Global (`KlastWM`)** | `Alt+Shift+Q` sau `Ctrl+Alt+Del` | Inițiază oprirea sigură (`PrepareShutdown` $\rightarrow$ `FlushAndSync` $\rightarrow$ deconectare sigură). |
@@ -60,6 +62,8 @@
 | **`KlastBrowser`** | `j`/`k`, `Space`/`u`, `gg`/`G` | Derulare 2 rânduri, pagină jos/sus, salt la început/sfârșit. |
 | **`KlastBrowser`** | `g <nr> Enter` / `o <țintă>` | Urmează legătura `[nr]` / Deschide un URL sau fișier `.md` local. |
 | **`KlastBrowser`** | `b` / `r` / `s` / `q` | Înapoi în istoric / Reîncărcare / Salvare Markdown în `/bookmarks/<slug>.md` / Ieșire. |
+| **`ArcadeActor`** | `Săgeți`/`WASD`, `Space`, `Enter` | Mișcare (`snake`, `tetris`, `pong`, `batty`), rotație/serviciu (`Space`), cădere rapidă (`Enter`). |
+| **`ArcadeActor`** | `P` / `R` / `Q` sau `Esc` | Pauză sau reluare (`P`) / Reîncepere meci (`R`) / Închidere fereastră joc (`Q` sau `Esc`). |
 
 ---
 

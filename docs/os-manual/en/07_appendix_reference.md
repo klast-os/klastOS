@@ -34,18 +34,20 @@
 | `settime [unix_epoch]` | `net` | Displays or manually sets `KlastEpochClock` UTC timestamp. |
 | `ping [telemetry\|<host>]` | `telemetry` / `net` | Measures kernel actor IPC RTT (`telemetry`) or sends ICMPv4 Echo (`<host>`). |
 | `fetch <http(s)://url>` | `net` | Performs HTTP/1.1 GET (over TLS 1.3 for `https://`) and prints response summary. |
-| `wm [list\|layout\|focus\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controls `KlastWM` layout, focus, window closure, secondary terminals, Welcome guide, or shutdown. |
+| `wm [list\|layout\|focus\|zoom\|mfact\|tag\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controls `KlastWM` layout, focus, master zoom/ratio, workspace tags `1..9`, window closure, secondary terminals, Welcome guide, or shutdown. |
 | `splash` / `spawn <demo\|snake\|...>` | `compositor` / `app` | Displays Mochi boot splash overlay / spawns `DemoMonitorActor` or `ArcadeActor` window. |
 | `shutdown` *(or `poweroff`, `halt`)* | `compositor` + `storage` | Stops user actors (`PrepareShutdown`), syncs FAT32 SD card (`FlushAndSync`), shows safe-unplug screen, and halts CPU. |
 
 ---
 
-## A.2 Keyboard Shortcuts (`KlastWM`, `KlastEdit` & `KlastBrowser`)
+## A.2 Keyboard Shortcuts (`KlastWM`, `KlastEdit`, `KlastBrowser` & `ArcadeActor`)
 
 | Scope | Key / Chord | Function |
 | :--- | :--- | :--- |
 | **Global (`KlastWM`)** | `Alt+Enter` (`ESC`+`CR`) | Spawn a new tiled secondary `ShellActor` terminal window (`shell-2..N`). |
-| **Global (`KlastWM`)** | `Alt+Tab` or `Ctrl+N` (`0x0E`) | Cycle keyboard focus across open windows (`*1:shell` $\rightarrow$ `*2:klastedit` $\rightarrow$ ...). |
+| **Global (`KlastWM`)** | `Alt+Tab`, `Alt+j`, or `Ctrl+N` | Cycle keyboard focus forward across open windows (`*1:shell` $\rightarrow$ `*2:klastedit` $\rightarrow$ ...). |
+| **Global (`KlastWM`)** | `Alt+k` / `Alt+z` | Focus previous window (`Alt+k`) / Promote focused window to Master pane (`Alt+z`). |
+| **Global (`KlastWM`)** | `Alt+h` / `Alt+l` / `Alt+1..9` | Shrink or widen Master pane (`mfact`) / Switch active workspace tag (`1..=9`). |
 | **Global (`KlastWM`)** | `Alt+M` or `Ctrl+T` (`0x14`) | Toggle layout between **Master-Stack Tiling** (`56:44`) and **Monocle** (`[M]`). |
 | **Global (`KlastWM`)** | `Alt+Q` (`ESC`+`q`) | Close currently focused non-primary window (`WindowId(1)` is protected). |
 | **Global (`KlastWM`)** | `Alt+Shift+Q` or `Ctrl+Alt+Del` | Initiate orderly system shutdown (`PrepareShutdown` $\rightarrow$ `FlushAndSync` $\rightarrow$ safe power-off). |
@@ -60,6 +62,8 @@
 | **`KlastBrowser`** | `j`/`k`, `Space`/`u`, `gg`/`G` | Scroll 2 lines, page down/up, jump to top/bottom. |
 | **`KlastBrowser`** | `g <num> Enter` / `o <target>` | Follow `[num]` hyperlink badge / Open new URL or local FAT32 `.md` path. |
 | **`KlastBrowser`** | `b` / `r` / `s` / `q` | Back in history / Reload / Save clean Markdown to `/bookmarks/<slug>.md` / Quit. |
+| **`ArcadeActor`** | `Arrows`/`WASD`, `Space`, `Enter` | Move/steer (`snake`, `tetris`, `pong`, `batty`), rotate/launch (`Space`), hard drop (`Enter`). |
+| **`ArcadeActor`** | `P` / `R` / `Q` or `Esc` | Pause or resume game (`P`) / Restart match (`R`) / Close game window (`Q` or `Esc`). |
 
 ---
 

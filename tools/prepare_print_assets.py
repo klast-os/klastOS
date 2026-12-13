@@ -57,7 +57,21 @@ def write_grayscale_300dpi_png(dest: Path, width: int, height: int, gray_rows: l
 
 
 def decode_via_sips_bmp(src: Path, resize_wh: tuple[int, int] | None = None) -> tuple[int, int, list[bytes]]:
-    """Decodes any JPEG/PNG image via `/usr/bin/sips` into `(width, height, top_down_bgr_or_bgra_rows)`."""
+    """Decodes any JPEG/PNG image via macOS `/usr/bin/sips` (with a cross-platform Pillow
+    `PIL.Image` fallback on Linux CI) into `(width, height, top_down_rgb_rows)`."""
+    if not Path("/usr/bin/sips").is_file():
+        from PIL import Image
+
+        with Image.open(src) as im:
+            rgb_im = im.convert("RGB")
+            if resize_wh is not None:
+                rgb_im = rgb_im.resize(resize_wh, Image.Resampling.LANCZOS)
+            width, height = rgb_im.size
+            raw_rgb = rgb_im.tobytes()
+            stride = width * 3
+            rows = [raw_rgb[y * stride : (y + 1) * stride] for y in range(height)]
+            return width, height, rows
+
     with tempfile.TemporaryDirectory() as tmpdir:
         bmp_path = Path(tmpdir) / "decoded.bmp"
         cmd = ["/usr/bin/sips"]

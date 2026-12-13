@@ -232,7 +232,8 @@ In `KlastWM`, the window currently listening to your keyboard has a **bright glo
 
 | Shortcut / Bar | What It Does |
 | :--- | :--- |
-| **`Alt+Tab`** | **Switch Focus:** Jumps the glowing focus border from one open window tile to the next *(Tip: `Ctrl+N` also switches focus over serial connections!)*. |
+| **`Alt+Tab`** *(or `Alt+j`/`k`)* | **Switch Focus:** Jumps the glowing focus border from one open window tile to the next *(Tip: `Ctrl+N` also switches focus over serial connections!)*. |
+| **`Alt+z`** / **`Alt+1..9`** | **Zoom & Workspaces:** **`Alt+z`** swaps your active window into the big left Master tile, and **`Alt+1`..`Alt+9`** switches between 9 virtual desk spaces! |
 | **`Alt+M`** | **Toggle Monocle Mode:** Zooms your active window to **full screen** (`[M] MONOCLE`), and presses **`Alt+M`** again to snap back to side-by-side tiles (`[]= TILING`) *(Tip: `Ctrl+T` works over serial too!)*. |
 | **`Alt+Enter`** | **Open a New Terminal:** Opens a brand-new tiled `klastos>` terminal window right next to your active apps! |
 | **`Alt+Q`** | **Close Active Window:** Cleanly closes the focused app window *(you can also press `q` in `klast` or `:q` in `KlastEdit`)*. |

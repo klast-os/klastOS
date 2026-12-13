@@ -28,8 +28,8 @@ jobs:
         with:
           tool: typst
 
-      - name: Install sans-serif fonts (Romanian diacritics)
-        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu fonts-liberation
+      - name: Install sans-serif fonts (Romanian diacritics) & Pillow
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu fonts-liberation python3-pil
 
       - name: Build print PDFs (OS manual + KlastScript manual, EN/RO)
         run: bash tools/build_manual_pdf.sh --all

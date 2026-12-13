@@ -47,9 +47,10 @@
       // Hero
       "hero.title": "Pure Actor Microkernel.<br><span class=\"accent\">Zero POSIX Legacy.</span>",
       "hero.lead":
-        "<strong>KlastOS</strong> discards <code>fork()</code>, file descriptors, and shared-memory mutexes. Every subsystem—from the <strong>KlastWM</strong> tiling framebuffer compositor and <strong>TLS&nbsp;1.3</strong> network stack to <strong>FAT32</strong> storage, the Plan&nbsp;9 Acme-inspired <strong>KlastEdit</strong> modal editor, and <strong>KlastBrowser</strong>—runs as an isolated message-passing actor on bare-metal ARMv6 &amp; AArch64 silicon.",
+        "<strong>KlastOS</strong> discards <code>fork()</code>, file descriptors, and shared-memory mutexes. Every subsystem—from the <strong>KlastWM</strong> tiling compositor (<code>klastwm-core</code>), <strong>TLS&nbsp;1.3</strong> network stack, and <strong>FAT32</strong> storage to <strong>KlastEdit</strong>, <strong>KlastBrowser</strong> (<code>klast-core</code>), the <strong>KlastScript</strong> language &amp; safe <strong>GPIO/OLED</strong> labs, and four <strong>Arcade</strong> classics—runs as an isolated message-passing actor on bare-metal ARMv6 &amp; AArch64 silicon.",
       "hero.ctaBuild": "Build & Boot in QEMU",
       "hero.ctaCaptures": "Explore Framebuffer Captures",
+      "hero.ctaGithub": "GitHub (klast-os) ↗",
       "hero.ctaWallpapers": "Mochi Wallpapers",
       "hero.bannerAlt":
         "KlastOS v0.1.0 Mochi mascot hero illustration surrounded by tiling windows, silicon traces, and actor nodes",
@@ -57,18 +58,18 @@
       "hero.captionArch": "ARMv6K + AArch64 Bare-Metal",
 
       // Metrics
-      "metric.kernel.label": "Stripped 64-bit <code>kernel8.img</code> (682 KiB ARMv6 <code>kernel.img</code>)",
+      "metric.kernel.label": "Stripped 64-bit <code>kernel8.img</code> (~848 KiB; ~917 KiB ARMv6 <code>kernel.img</code>)",
       "metric.mutexes.value": "0 Mutexes",
       "metric.mutexes.label": "100% bounded typed IPC inboxes with per-actor heap attribution",
       "metric.unsafe.label":
-        "Enforced across <code>klastos-hal</code>, <code>klastos-gfx</code> &amp; <code>klastos-services</code>",
+        "Enforced across <code>hal</code>, <code>gfx</code>, <code>services</code>, <code>klastscript</code>, <code>klastwm-core</code> &amp; <code>klast-core</code>",
       "metric.net.label":
         "Pure <code>no_std</code> <code>smoltcp</code>, <code>embedded-tls</code>, Hardware TRNG &amp; SDHC",
       "metric.display.label": "Double-buffered VideoCore IV <code>KlastWM</code> tiling &amp; monocle desktop",
 
       // Live desktop captures
       "desktop.kicker": "Real Bare-Metal Framebuffer Captures",
-      "desktop.title": "Native Graphical Desktop in ~640 KiB",
+      "desktop.title": "Native Graphical Desktop Under 1 MiB",
       "desktop.lead":
         "Captured directly from the VideoCore IV linear framebuffer running <code>kernel8.img</code> in QEMU (<code>-M raspi3b</code>). Client actors never touch pixel memory—they submit retained <code>DrawList</code> commands to <code>CompositorActor</code>.",
       "desktop.tabsAria": "KlastOS framebuffer screenshots",
@@ -126,10 +127,10 @@
       "actors.lead":
         "Every driver, filesystem, network socket, and desktop application owns its private state and communicates strictly by passing typed Rust enums through bounded ring-buffer mailboxes.",
       "actor.compositor.desc":
-        "<code>KlastWM</code> window manager supporting <strong>Master-Stack Tiling</strong> and <strong>Monocle</strong> layouts, hardware Y-offset page-flipping, global shortcuts (<code>Ctrl+T</code>, <code>Ctrl+N</code>), and the step-by-step Mochi boot splash.",
+        "<code>KlastWM</code> compositor powered by the shared <code>klastwm-core</code> submodule: <strong>Master-Stack</strong> &amp; <strong>Monocle</strong> layouts, 9 workspace tags (<code>Alt+1..9</code>), <code>Alt+Enter/Tab/z/M/Q</code>, First-Boot Welcome Guide, and Mochi Safe Power-Off.",
       "actor.compositor.tag3": "Double-Buffered",
       "actor.shell.desc":
-        "Dual-head interactive terminal mirrored across UART0 and its <code>KlastWM</code> window. Includes <code>klastfetch</code>, UNIX-inspired file utilities (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), and the 2&nbsp;Hz <code>top</code> TUI.",
+        "Dual-head interactive terminal mirrored across UART0 and tiled <code>KlastWM</code> windows. Includes <code>welcome</code>, <code>klastfetch</code>, FAT32 utilities (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), <code>run</code>/<code>repl</code>, <code>games</code>, and 2&nbsp;Hz <code>top</code>.",
       "actor.shell.tag2": "Live 2 Hz top",
       "actor.edit.desc":
         "Lightweight modal text editor (<code>edit &lt;file&gt;</code>) combining Normal/Insert/Command modes (<code>h/j/k/l</code>, <code>i</code>, <code>a</code>, <code>o</code>, <code>dd</code>, <code>:wq</code>) with a Plan&nbsp;9 Acme-inspired <code>[ Save | Reload | Exec | Close ]</code> tag bar.",
@@ -137,14 +138,24 @@
       "actor.edit.tag2": "Plan 9 Acme Tag Bar",
       "actor.edit.tag3": "FAT32 Persist",
       "actor.browser.desc":
-        "Native distraction-free HTML &amp; Markdown reader (<code>klast &lt;url|file&gt;</code>). Builds a clean <code>DomNode</code> AST, strips <code>&lt;script&gt;</code>, cookie banners, and <code>utm_*</code>/<code>fbclid</code> trackers, rewrites bloated sites, and exports Markdown bookmarks.",
+        "Distraction-free HTML, Markdown &amp; Gemtext reader (<code>klast &lt;url|file&gt;</code>) powered by the shared <code>klast-core</code> submodule. Strips <code>&lt;script&gt;</code>, cookie banners, and <code>utm_*</code>/<code>fbclid</code> trackers, rewrites bloated sites, and archives Markdown bookmarks.",
       "actor.browser.tag2": "Privacy Rewriter",
+      "actor.script.desc":
+        "Executes <strong>KlastScript</strong> (<code>.ks</code>) bytecode in cooperative 256-step slices so infinite loops never freeze KlastOS (<code>Ctrl+C</code> interrupts). Features TUI dialogs, 2&times;4 Braille &amp; pixel plane geometry (<code>geo_*</code>), and SD file I/O.",
+      "actor.script.tag2": "2D Geometry",
+      "actor.script.tag3": "38 EN/RO Demos",
+      "actor.gpio.desc":
+        "Physical-computing service enforcing a 19-pin safe 40-pin header allowlist. Drives digital LEDs/buttons, 50&nbsp;Hz <code>SG90</code> servo PWM, piezo audio tones, <code>DHT11/22</code> climate sensors, <code>HC-SR04</code> sonar, and <code>SSD1306</code> 128&times;64 I2C1 OLEDs.",
+      "actor.gpio.tag1": "19-Pin Allowlist",
+      "actor.arcade.desc":
+        "Built-in 40&nbsp;Hz cooperative retro arcade suite running natively inside tiled <code>KlastWM</code> windows: Nokia-style <code>snake</code>, 10&times;20 <code>tetris</code>, 1P/2P <code>pong</code>, and <code>batty</code> brick-breaker with persistent FAT32 <code>/highscores.txt</code>.",
+      "actor.arcade.tag3": "FAT32 Scores",
       "actor.net.desc":
         "Pure <code>no_std</code> TCP/IPv4 stack powered by <code>smoltcp</code> (DHCPv4, DNS, ICMPv4, SNTPv4, TCP) and <code>embedded-tls</code> TLS&nbsp;1.3 seeded by BCM283x Hardware TRNG, bridged via SLIP-over-UART1.",
       "actor.net.tag3": "Hardware TRNG",
       "actor.storage.desc":
-        "Owns the Arasan EMMC/SDHC block driver and <code>embedded-sdmmc</code> FAT32 + VFAT LFN filesystem. Cooperatively streams up to 512&nbsp;KiB <code>/firmware/</code> blobs in 2&nbsp;KiB chunks via <code>StorageCmd::ReadBlob</code> without stalling UI frames.",
-      "actor.storage.tag2": "Chunked ReadBlob",
+        "Owns Arasan EMMC/SDHC and <code>embedded-sdmmc</code> FAT32 + VFAT LFN. Streams <code>/firmware/</code> blobs in 2&nbsp;KiB <code>ReadBlob</code> chunks, persists <code>/.welcomed</code> &amp; <code>/highscores.txt</code>, and executes <code>FlushAndSync</code> on orderly <code>shutdown</code>.",
+      "actor.storage.tag2": "FlushAndSync",
 
       // Architecture & shell preview
       "arch.kicker": "Clean-Room Workspace Design",
@@ -152,23 +163,24 @@
       "arch.lead":
         "<code>crates/kernel</code> and <code>crates/services</code> contain zero inline assembly or MMIO register addresses, keeping the entire OS portable across ARMv6, AArch64, and upcoming ARMv7-A / RISC-V targets.",
       "arch.diagramTitle": "▶ [workspace] KlastOS Crate Topology",
-      "arch.diagramBadge": "9 Crates • Edition 2024",
+      "arch.diagramBadge": "10 Crates + 2 Submodules • Rust 2024",
+      "arch.layer.sharedTag": "Git Submodules + VM",
+      "arch.layer.shared":
+        "Shared <code>#![no_std]</code> engines from <code>vendor/klastwm</code> (Linux/BSD WM) &amp; <code>vendor/klast</code> (cross-platform reader), plus the zero-dependency <code>klastos-klastscript</code> lexer, AST parser &amp; bytecode VM.",
       "arch.layer.gfx":
-        "Zero-dependency 2D software rasterizer, 8×16 bitmap font, <code>splash.rs</code> theme-aware alpha blitter, and compile-time JPEG → Lanczos3 <code>.alpha</code> generator.",
-      "arch.layer.kernelTag": "16 MiB Arena + Scheduler",
+        "Zero-dependency 2D software rasterizer, 8×16 bitmap &amp; Braille font, 128×64 OLED canvas, <code>splash.rs</code> blitter, and compile-time JPEG → Lanczos3 generator.",
+      "arch.layer.kernelTag": "16 MiB Arena + 7 HAL Traits",
       "arch.layer.kernel":
-        "Cooperative actor scheduler, typed bounded IPC queues, and coalescing free-list global allocator with exact per-actor heap attribution & IPC byte transfer.",
-      "arch.layer.hal":
-        "Pure hardware traits: <code>UartDevice</code>, <code>ClockSource</code>, <code>RngSource</code>, <code>FramebufferDevice</code>, <code>NetDevice</code>, <code>BlockDevice</code>.",
+        "Cooperative actor scheduler, bounded typed IPC queues, per-actor heap attribution, and 7 pure HAL traits (<code>Uart</code>, <code>Clock</code>, <code>Rng</code>, <code>Framebuffer</code>, <code>Gpio</code>, <code>Net</code>, <code>BlockDevice</code>).",
       "arch.layer.siliconTag": "Silicon & Boot",
       "arch.layer.silicon":
-        "Self-relocating <code>boot.s</code>, VFPv2/NEON init, EL2→EL1 drop, PL011/Mini-UART, 1&nbsp;MHz System Timer, Hardware TRNG, VideoCore IV Mailbox FB &amp; Arasan EMMC.",
+        "Self-relocating <code>boot.s</code>, VFPv2/NEON init, EL2→EL1 drop, PL011/Mini-UART, 1&nbsp;MHz Timer, TRNG, VideoCore IV FB, GPIO/PWM/I2C1 &amp; Arasan EMMC.",
       "repl.title": "▶ [#1] shell - KlastOS Interactive Preview",
-      "repl.intro": "Click a command chip above or type below (e.g. 'klastfetch', 'ps'):",
-      "repl.placeholder": "Type klastfetch, ps, fw status, ls, net status, help...",
+      "repl.intro": "Click a command chip above or type below (e.g. 'welcome', 'klastfetch', 'games'):",
+      "repl.placeholder": "Type welcome, klastfetch, ps, games, fw status, ls, net status, help...",
       "repl.inputAria": "Simulated KlastOS shell input",
       "repl.cleared": "Type 'help' or click a command chip above.",
-      "repl.unknown": "shell: unknown demo command '{cmd}' (try: help, klastfetch, ps, fw status, ls, net status)",
+      "repl.unknown": "shell: unknown demo command '{cmd}' (try: help, welcome, klastfetch, ps, games, fw status, ls, net status)",
 
       // Hardware roadmap
       "hw.kicker": "Silicon Targets & Progress",
@@ -201,8 +213,12 @@
       "hw.m6.target": "ARMv6K & AArch64",
       "hw.m7.label": "Milestone 7",
       "hw.m7.sub":
+        "<code>KlastScript</code> VM, <code>GpioActor</code> (PWM/Sensors/OLED), 4-Game <code>ArcadeActor</code> &amp; <code>klastwm</code>/<code>klast</code> Submodules",
+      "hw.m7.target": "ARMv6K &amp; AArch64 + Cross-Platform <code>klast-os</code> Org Cores",
+      "hw.m8.label": "Milestone 8",
+      "hw.m8.sub":
         "Native <code>CYW43430</code> / <code>CYW43436</code> SDIO Wi-Fi Driver Actor (<code>ReadBlob</code> sequencer ready)",
-      "hw.m7.target": "Raspberry Pi Zero W & Pi Zero 2 W On-Board Wi-Fi",
+      "hw.m8.target": "Raspberry Pi Zero W & Pi Zero 2 W On-Board Wi-Fi",
       "hw.future.label": "Future",
       "hw.future.sub": "Allwinner H3 BSP & 64-bit RISC-V Port",
       "hw.future.target":
@@ -238,10 +254,12 @@
       "qs.title": "Quick Start (QEMU & Real Raspberry Pi)",
       "qs.lead":
         "Requires a Rust toolchain with <code>rust-src</code>, <code>lld</code> / <code>llvm-objcopy</code>, <code>python3</code> (for <code>mkfat32.py</code> &amp; <code>slip_gateway.py</code>), and QEMU.",
-      "qs.build.title": "1. Build ARMv6 + AArch64 Kernels & FAT32 SD Image",
+      "qs.build.title": "1. Clone with Submodules & Build ARMv6 + AArch64 Kernels",
       "qs.build.code":
-        "# Compiles kernel.img (ARMv6) + kernel8.img (AArch64)\n" +
-        "# and generates Mochi alpha masks via crates/gfx/build.rs\n" +
+        "# Clone KlastOS together with vendor/klast & vendor/klastwm submodules\n" +
+        "git clone --recurse-submodules https://github.com/klast-os/klastOS.git\n" +
+        "cd klastOS\n\n" +
+        "# Compiles kernel.img (ARMv6) + kernel8.img (AArch64) + 64 MiB FAT32 sd.img\n" +
         "make build\n\n" +
         "# Optional: populate /firmware/ on sd.img with CYW43430/43436 blobs\n" +
         "make fetch-firmware",
@@ -255,6 +273,18 @@
         "make run-rpi-zero2 QEMU_DISPLAY=\"-display none\"",
       "qs.copy": "Copy",
       "qs.copied": "Copied!",
+      "eco.os.badge": "Microkernel",
+      "eco.os.desc":
+        "Complete bare-metal operating system repository integrating <code>vendor/klastwm</code> and <code>vendor/klast</code> as Git submodules alongside <code>KlastScript</code>, <code>GpioActor</code>, and <code>ArcadeActor</code>.",
+      "eco.os.link": "klastOS Repository ↗",
+      "eco.sub.badge": "Submodules",
+      "eco.sub.desc":
+        "Standalone cross-platform repositories sharing their <code>#![no_std]</code> engines (<code>klastwm-core</code> &amp; <code>klast-core</code>) between KlastOS and Linux, BSD, macOS, and Windows desktops.",
+      "eco.docs.name": "2-Volume Manuals",
+      "eco.docs.desc":
+        "Bilingual <strong>System Architecture &amp; User Manual</strong> (Vol.&nbsp;I) and <strong>KlastScript &amp; Electronics Textbook</strong> (Vol.&nbsp;II)—bundled on <code>sd.img</code> and published as 6&times;9 print-ready PDFs.",
+      "eco.docs.read": "Read Online ↗",
+      "eco.docs.link": "Download Print PDFs ↗",
 
       // Footer & lightbox
       "footer.tagline":
@@ -294,9 +324,10 @@
       // Hero
       "hero.title": "Microkernel pur, bazat pe actori.<br><span class=\"accent\">Zero moștenire POSIX.</span>",
       "hero.lead":
-        "<strong>KlastOS</strong> renunță la <code>fork()</code>, la descriptorii de fișiere și la mutexurile pe memorie partajată. Fiecare subsistem — de la compozitorul tiling <strong>KlastWM</strong> și stiva de rețea <strong>TLS&nbsp;1.3</strong> până la stocarea <strong>FAT32</strong>, editorul modal <strong>KlastEdit</strong> inspirat de Acme din Plan&nbsp;9 și <strong>KlastBrowser</strong> — rulează ca un actor izolat care comunică prin mesaje, direct pe procesoare ARMv6 și AArch64.",
+        "<strong>KlastOS</strong> renunță la <code>fork()</code>, la descriptorii de fișiere și la mutexurile pe memorie partajată. Fiecare subsistem — de la compozitorul tiling <strong>KlastWM</strong> (<code>klastwm-core</code>), stiva <strong>TLS&nbsp;1.3</strong> și stocarea <strong>FAT32</strong> până la <strong>KlastEdit</strong>, <strong>KlastBrowser</strong> (<code>klast-core</code>), limbajul <strong>KlastScript</strong> cu laboratoare sigure <strong>GPIO/OLED</strong> și cele patru jocuri <strong>Arcade</strong> — rulează ca un actor izolat pe procesoare ARMv6 și AArch64.",
       "hero.ctaBuild": "Compilează și pornește în QEMU",
       "hero.ctaCaptures": "Vezi capturile de ecran",
+      "hero.ctaGithub": "GitHub (klast-os) ↗",
       "hero.ctaWallpapers": "Imagini de fundal cu Mochi",
       "hero.bannerAlt":
         "Ilustrația principală KlastOS v0.1.0 cu mascota Mochi, înconjurată de ferestre tiling, trasee de circuit și noduri de actori",
@@ -305,18 +336,18 @@
 
       // Metrics
       "metric.kernel.label":
-        "<code>kernel8.img</code> pe 64 de biți, fără simboluri (682 KiB pentru <code>kernel.img</code> ARMv6)",
+        "<code>kernel8.img</code> pe 64 de biți (~848 KiB; ~917 KiB pentru <code>kernel.img</code> ARMv6)",
       "metric.mutexes.value": "0 mutexuri",
       "metric.mutexes.label": "100% cozi IPC tipizate și limitate, cu memoria heap contabilizată pe fiecare actor",
       "metric.unsafe.label":
-        "Impus în <code>klastos-hal</code>, <code>klastos-gfx</code> și <code>klastos-services</code>",
+        "Impus în <code>hal</code>, <code>gfx</code>, <code>services</code>, <code>klastscript</code>, <code>klastwm-core</code> și <code>klast-core</code>",
       "metric.net.label":
         "<code>smoltcp</code> și <code>embedded-tls</code> pur <code>no_std</code>, TRNG hardware și SDHC",
       "metric.display.label": "Desktop <code>KlastWM</code> tiling și monocle, cu dublu tampon VideoCore IV",
 
       // Live desktop captures
       "desktop.kicker": "Capturi reale din framebuffer, direct pe hardware",
-      "desktop.title": "Desktop grafic nativ în ~640 KiB",
+      "desktop.title": "Desktop grafic nativ sub 1 MiB",
       "desktop.lead":
         "Capturate direct din framebuffer-ul liniar VideoCore IV, cu <code>kernel8.img</code> rulând în QEMU (<code>-M raspi3b</code>). Actorii-client nu ating niciodată memoria de pixeli — ei trimit comenzi <code>DrawList</code> păstrate către <code>CompositorActor</code>.",
       "desktop.tabsAria": "Capturi de ecran din framebuffer-ul KlastOS",
@@ -376,10 +407,10 @@
       "actors.lead":
         "Fiecare driver, sistem de fișiere, socket de rețea și aplicație de desktop își păstrează propria stare privată și comunică exclusiv prin enum-uri Rust tipizate, trimise prin cutii poștale circulare de dimensiune fixă.",
       "actor.compositor.desc":
-        "Managerul de ferestre <code>KlastWM</code>, cu aranjamentele <strong>Master-Stack Tiling</strong> și <strong>Monocle</strong>, comutare hardware a paginii prin deplasare pe axa Y, scurtături globale (<code>Ctrl+T</code>, <code>Ctrl+N</code>) și ecranul de pornire Mochi afișat pas cu pas.",
+        "Compozitorul <code>KlastWM</code> bazat pe submodulul partajat <code>klastwm-core</code>: aranjamente <strong>Master-Stack</strong> și <strong>Monocle</strong>, 9 etichete de spațiu (<code>Alt+1..9</code>), <code>Alt+Enter/Tab/z/M/Q</code>, Ghid de Bun-Venit și ecranul Mochi de Oprire Sigură.",
       "actor.compositor.tag3": "Dublu tampon",
       "actor.shell.desc":
-        "Terminal interactiv cu două ieșiri, oglindit pe UART0 și în fereastra sa <code>KlastWM</code>. Include <code>klastfetch</code>, utilitare de fișiere inspirate din UNIX (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>) și interfața TUI <code>top</code>, reîmprospătată la 2&nbsp;Hz.",
+        "Terminal interactiv oglindit pe UART0 și în ferestrele tiling <code>KlastWM</code>. Include <code>welcome</code>, <code>klastfetch</code>, utilitare FAT32 (<code>ls</code>, <code>cat</code>, <code>cp</code>, <code>mv</code>, <code>rm</code>, <code>mkdir</code>), <code>run</code>/<code>repl</code>, <code>games</code> și panoul <code>top</code> la 2&nbsp;Hz.",
       "actor.shell.tag2": "top live, la 2 Hz",
       "actor.edit.desc":
         "Editor de text modal și ușor (<code>edit &lt;fișier&gt;</code>), cu modurile Normal/Insert/Command (<code>h/j/k/l</code>, <code>i</code>, <code>a</code>, <code>o</code>, <code>dd</code>, <code>:wq</code>) și o bară de etichete <code>[ Save | Reload | Exec | Close ]</code> inspirată de Acme din Plan&nbsp;9.",
@@ -387,14 +418,24 @@
       "actor.edit.tag2": "Bara Acme din Plan 9",
       "actor.edit.tag3": "Salvare pe FAT32",
       "actor.browser.desc":
-        "Cititor nativ de HTML și Markdown, fără distrageri (<code>klast &lt;url|fișier&gt;</code>). Construiește un arbore <code>DomNode</code> curat, elimină <code>&lt;script&gt;</code>, bannerele de cookie-uri și parametrii de urmărire <code>utm_*</code>/<code>fbclid</code>, rescrie site-urile încărcate inutil și exportă semne de carte în Markdown.",
+        "Cititor HTML, Markdown și Gemtext fără distrageri (<code>klast &lt;url|fișier&gt;</code>), propulsat de submodulul <code>klast-core</code>. Elimină <code>&lt;script&gt;</code>, bannerele cookie și parametrii <code>utm_*</code>/<code>fbclid</code>, rescrie portalurile greoaie și arhivează Markdown.",
       "actor.browser.tag2": "Filtru de confidențialitate",
+      "actor.script.desc":
+        "Execută bytecode <strong>KlastScript</strong> (<code>.ks</code>) în felii cooperative de 256 de pași, astfel încât buclele infinite nu blochează sistemul (<code>Ctrl+C</code> oprește scriptul). Include dialoguri TUI, geometrie plană Braille 2&times;4 &amp; pixeli (<code>geo_*</code>) și fișiere SD.",
+      "actor.script.tag2": "Geometrie 2D",
+      "actor.script.tag3": "38 Exemple EN/RO",
+      "actor.gpio.desc":
+        "Serviciu de electronică cu listă albă de 19 pini GPIO siguri. Controlează LED-uri/butoane, PWM 50&nbsp;Hz pentru servomotoare <code>SG90</code>, tonuri audio piezo, senzori <code>DHT11/22</code>, radar ultrasonic <code>HC-SR04</code> și ecrane OLED I2C1 <code>SSD1306</code> 128&times;64.",
+      "actor.gpio.tag1": "19 Pini Permiși",
+      "actor.arcade.desc":
+        "Suită retro arcade cooperativă la 40&nbsp;Hz rulând nativ în ferestre tiling <code>KlastWM</code>: <code>snake</code> în stil Nokia, <code>tetris</code> 10&times;20, <code>pong</code> 1P/2P și <code>batty</code> (Arkanoid), cu scoruri salvate pe cardul FAT32 în <code>/highscores.txt</code>.",
+      "actor.arcade.tag3": "Scoruri FAT32",
       "actor.net.desc":
         "Stivă TCP/IPv4 pur <code>no_std</code>, bazată pe <code>smoltcp</code> (DHCPv4, DNS, ICMPv4, SNTPv4, TCP), plus TLS&nbsp;1.3 prin <code>embedded-tls</code>, alimentat de generatorul hardware TRNG din BCM283x și conectat prin SLIP peste UART1.",
       "actor.net.tag3": "TRNG hardware",
       "actor.storage.desc":
-        "Deține driverul de bloc Arasan EMMC/SDHC și sistemul de fișiere FAT32 + VFAT LFN din <code>embedded-sdmmc</code>. Transmite cooperativ fișiere <code>/firmware/</code> de până la 512&nbsp;KiB, în bucăți de 2&nbsp;KiB, prin <code>StorageCmd::ReadBlob</code>, fără să blocheze cadrele interfeței.",
-      "actor.storage.tag2": "ReadBlob pe bucăți",
+        "Deține driverul Arasan EMMC/SDHC și FAT32 + VFAT LFN. Transmite blob-uri <code>/firmware/</code> în bucăți de 2&nbsp;KiB (<code>ReadBlob</code>), salvează <code>/.welcomed</code> &amp; <code>/highscores.txt</code> și execută <code>FlushAndSync</code> la comanda <code>shutdown</code>.",
+      "actor.storage.tag2": "FlushAndSync",
 
       // Architecture & shell preview
       "arch.kicker": "Un spațiu de lucru proiectat de la zero",
@@ -402,24 +443,25 @@
       "arch.lead":
         "<code>crates/kernel</code> și <code>crates/services</code> nu conțin deloc asamblare inline sau adrese de registre MMIO, așa că întregul sistem rămâne portabil pe ARMv6, AArch64 și pe viitoarele ținte ARMv7-A / RISC-V.",
       "arch.diagramTitle": "▶ [workspace] Topologia pachetelor KlastOS",
-      "arch.diagramBadge": "9 pachete • Ediția 2024",
+      "arch.diagramBadge": "10 pachete + 2 submodule • Rust 2024",
+      "arch.layer.sharedTag": "Submodule Git + VM",
+      "arch.layer.shared":
+        "Motoare <code>#![no_std]</code> partajate din <code>vendor/klastwm</code> (WM Linux/BSD) și <code>vendor/klast</code> (cititor multiplatformă), alături de lexerul, parserul AST și VM-ul <code>klastos-klastscript</code>.",
       "arch.layer.gfx":
-        "Rasterizator 2D software fără dependențe, font bitmap 8×16, blitter alfa <code>splash.rs</code> adaptat temei și generator <code>.alpha</code> la compilare (JPEG → Lanczos3).",
-      "arch.layer.kernelTag": "Arenă de 16 MiB + planificator",
+        "Rasterizator 2D software fără dependențe, font bitmap 8×16 și Braille, pânză OLED 128×64, blitter <code>splash.rs</code> și generator Lanczos3 la compilare.",
+      "arch.layer.kernelTag": "Arenă 16 MiB + 7 Trăsături HAL",
       "arch.layer.kernel":
-        "Planificator cooperativ de actori, cozi IPC tipizate și limitate și un alocator global cu listă liberă care unește blocurile adiacente, cu contabilizarea exactă a memoriei heap pe fiecare actor și la transferul prin IPC.",
-      "arch.layer.hal":
-        "Doar trăsături (traits) hardware: <code>UartDevice</code>, <code>ClockSource</code>, <code>RngSource</code>, <code>FramebufferDevice</code>, <code>NetDevice</code>, <code>BlockDevice</code>.",
+        "Planificator cooperativ de actori, cozi IPC tipizate, atribuire heap pe actor și cele 7 trăsături pure HAL (<code>Uart</code>, <code>Clock</code>, <code>Rng</code>, <code>Framebuffer</code>, <code>Gpio</code>, <code>Net</code>, <code>BlockDevice</code>).",
       "arch.layer.siliconTag": "Cip și pornire",
       "arch.layer.silicon":
-        "<code>boot.s</code> cu auto-relocare, inițializare VFPv2/NEON, coborâre EL2→EL1, PL011/Mini-UART, temporizator de sistem la 1&nbsp;MHz, TRNG hardware, framebuffer prin VideoCore IV Mailbox și Arasan EMMC.",
+        "<code>boot.s</code> cu auto-relocare, inițializare VFPv2/NEON, coborâre EL2→EL1, PL011/Mini-UART, temporizator 1&nbsp;MHz, TRNG, VideoCore IV FB, GPIO/PWM/I2C1 și Arasan EMMC.",
       "repl.title": "▶ [#1] shell - Previzualizare interactivă KlastOS",
-      "repl.intro": "Apasă pe o comandă de mai sus sau scrie mai jos (de ex. 'klastfetch', 'ps'):",
-      "repl.placeholder": "Scrie klastfetch, ps, fw status, ls, net status, help...",
+      "repl.intro": "Apasă pe o comandă de mai sus sau scrie mai jos (de ex. 'welcome', 'klastfetch', 'games'):",
+      "repl.placeholder": "Scrie welcome, klastfetch, ps, games, fw status, ls, net status, help...",
       "repl.inputAria": "Intrare pentru shell-ul KlastOS simulat",
       "repl.cleared": "Scrie 'help' sau apasă pe o comandă de mai sus.",
       "repl.unknown":
-        "shell: comandă demo necunoscută '{cmd}' (încearcă: help, klastfetch, ps, fw status, ls, net status)",
+        "shell: comandă demo necunoscută '{cmd}' (încearcă: help, welcome, klastfetch, ps, games, fw status, ls, net status)",
 
       // Hardware roadmap
       "hw.kicker": "Ținte hardware și progres",
@@ -454,8 +496,12 @@
       "hw.m6.target": "ARMv6K și AArch64",
       "hw.m7.label": "Etapa 7",
       "hw.m7.sub":
+        "VM-ul <code>KlastScript</code>, <code>GpioActor</code> (PWM/senzori/OLED), <code>ArcadeActor</code> (4 jocuri) și submodulele <code>klastwm</code>/<code>klast</code>",
+      "hw.m7.target": "ARMv6K &amp; AArch64 + motoare multiplatformă în organizația <code>klast-os</code>",
+      "hw.m8.label": "Etapa 8",
+      "hw.m8.sub":
         "Actor-driver nativ Wi-Fi SDIO pentru <code>CYW43430</code> / <code>CYW43436</code> (secvențiatorul <code>ReadBlob</code> este gata)",
-      "hw.m7.target": "Wi-Fi-ul integrat al plăcilor Raspberry Pi Zero W și Pi Zero 2 W",
+      "hw.m8.target": "Wi-Fi-ul integrat al plăcilor Raspberry Pi Zero W și Pi Zero 2 W",
       "hw.future.label": "Viitor",
       "hw.future.sub": "BSP pentru Allwinner H3 și portare pe RISC-V pe 64 de biți",
       "hw.future.target":
@@ -491,10 +537,12 @@
       "qs.title": "Start rapid (QEMU și Raspberry Pi real)",
       "qs.lead":
         "Ai nevoie de un toolchain Rust cu <code>rust-src</code>, de <code>lld</code> / <code>llvm-objcopy</code>, de <code>python3</code> (pentru <code>mkfat32.py</code> și <code>slip_gateway.py</code>) și de QEMU.",
-      "qs.build.title": "1. Compilează nucleele ARMv6 + AArch64 și imaginea SD FAT32",
+      "qs.build.title": "1. Clonează cu submodule și compilează nucleele ARMv6 + AArch64",
       "qs.build.code":
-        "# Compilează kernel.img (ARMv6) + kernel8.img (AArch64)\n" +
-        "# și generează măștile alfa Mochi prin crates/gfx/build.rs\n" +
+        "# Clonează KlastOS împreună cu submodulele vendor/klast și vendor/klastwm\n" +
+        "git clone --recurse-submodules https://github.com/klast-os/klastOS.git\n" +
+        "cd klastOS\n\n" +
+        "# Compilează kernel.img (ARMv6) + kernel8.img (AArch64) + sd.img FAT32 (64 MiB)\n" +
         "make build\n\n" +
         "# Opțional: adaugă în /firmware/ de pe sd.img fișierele CYW43430/43436\n" +
         "make fetch-firmware",
@@ -508,6 +556,18 @@
         "make run-rpi-zero2 QEMU_DISPLAY=\"-display none\"",
       "qs.copy": "Copiază",
       "qs.copied": "Copiat!",
+      "eco.os.badge": "Microkernel",
+      "eco.os.desc":
+        "Depozitul principal al sistemului de operare bare-metal, care integrează <code>vendor/klastwm</code> și <code>vendor/klast</code> ca submodule Git, alături de <code>KlastScript</code>, <code>GpioActor</code> și <code>ArcadeActor</code>.",
+      "eco.os.link": "Depozitul klastOS ↗",
+      "eco.sub.badge": "Submodule",
+      "eco.sub.desc":
+        "Proiecte multiplatformă independente care își partajează motoarele <code>#![no_std]</code> (<code>klastwm-core</code> și <code>klast-core</code>) între KlastOS și desktopurile Linux, BSD, macOS și Windows.",
+      "eco.docs.name": "Manuale în 2 Volume",
+      "eco.docs.desc":
+        "<strong>Manualul de Arhitectură și Utilizare KlastOS</strong> (Vol.&nbsp;I) și <strong>Manualul KlastScript și Electronică</strong> (Vol.&nbsp;II) în EN &amp; RO — incluse pe <code>sd.img</code> și publicate ca PDF-uri 6&times;9.",
+      "eco.docs.read": "Citește online ↗",
+      "eco.docs.link": "Descarcă PDF-urile ↗",
 
       // Footer & lightbox
       "footer.tagline":

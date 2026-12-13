@@ -16,9 +16,9 @@ Standardele POSIX și UNIX au fost concepute în epoca minicalculatoarelor parta
 
 ---
 
-## 1.2 Stratificarea pachetelor (*Crates*) și abstractizarea hardware (HAL)
+## 1.2 Stratificarea pachetelor (*Crates*), nucleele partajate prin submodule și HAL
 
-Spațiul de lucru KlastOS (`Cargo.toml`, Rust Edition `2024`, licență `GPL-3.0-only`) este împărțit în **10 pachete strict stratificate**, astfel încât nucleul portabil și serviciile utilizator să nu depindă niciodată de registrele unui cip anume:
+Spațiul de lucru KlastOS (`Cargo.toml`, Rust Edition `2024`, licență `GPL-3.0-only`) este organizat în **10 pachete strict stratificate plus 2 nuclee `#![no_std]` partajate prin submodule Git** (`vendor/klast` și `vendor/klastwm`), astfel încât nucleul portabil, motoarele grafice și serviciile utilizator să nu depindă niciodată de registrele unui cip anume:
 
 ```text
 +-----------------------------------------------------------------------------+
@@ -38,25 +38,31 @@ Spațiul de lucru KlastOS (`Cargo.toml`, Rust Edition `2024`, licență `GPL-3.0
                     |  shell, compositor, storage, net,     |
                     |  browser, editor, arcade, script, gpio|
                     |        #![forbid(unsafe_code)]        |
-                    +-----+-------------+-------------+-----+
-                          |             |             |
-            +-------------+   +---------+---------+   +--------------+
-            |                 |                   |                  |
-  +---------+--------+ +------+-------+ +---------+--------+ +-------+--------+
-  |  crates/kernel   | |  crates/gfx  | |crates/klastscript| |crates/bcm283x  |
-  | Actor, Scheduler | | Rasterizare  | | Lexer, Parser, VM| | MMIO: UART,    |
-  | FreeListAllocator| | Braille/Font | | #![forbid(unsafe)| | EMMC,FB,RNG,   |
-  +---------+--------+ +------+-------+ +------------------+ | Timer,GPIO,Mbox|
-            \                 |                              +-------+--------+
-             \                |                                      /
-              +---------------+-------------------+-----------------+
-                                                  |
-                                     +------------+------------+
-                                     |       crates/hal        |
-                                     | Trăsături Pure, 0 Unsafe|
-                                     | #![forbid(unsafe_code)] |
-                                     +-------------------------+
+                    +--+----------+-----+------+---------+--+
+                       |          |            |         |
+   +-------------------+          |            |         +------------------+
+   |                              |            |                            |
++--v------------------+  +--------v--------+ +-v---------------+ +----------v--------+
+| Submodule Partajate |  |  crates/kernel  | |   crates/gfx    | |crates/klastscript |
+| - klastwm-core      |  | Actor,Scheduler | | Rasterizare 2D, | | Lexer, Parser, VM |
+| - klast-core        |  | FreeListAlloc   | | Braille, OLED   | | #![forbid(unsafe)]|
+| #![forbid(unsafe)]  |  +--------+--------+ +--------+--------+ +----------+--------+
++---------------------+           \                   |                    /
+                                   +------------------+-------------------+
+                                                      |
+                                         +------------v------------+
+                                         |  crates/bcm283x -> hal  |
+                                         | Drivere MMIO & Interf.  |
+                                         | #![forbid(unsafe)] HAL  |
+                                         +-------------------------+
 ```
+
+### Nuclee multiplatformă partajate prin submodule Git (Organizația `klast-os`)
+
+Atât managerul de ferestre (`KlastWM`), cât și browserul minimalist Web/Markdown (`klast`) au pornit ca proiecte independente înaintea dezvoltării KlastOS și sunt menținute în depozite dedicate sub **organizația GitHub `klast-os`**, integrate în KlastOS ca submodule Git în `vendor/` (cu `exclude = ["vendor/klast", "vendor/klastwm"]` în `Cargo.toml` din rădăcină, astfel încât țintele desktop să rămână decuplate de compilarea bare-metal):
+
+- **`klastwm-core` (`vendor/klastwm/crates/klastwm-core` — `https://github.com/klast-os/klastwm`):** Nucleu `#![no_std]` + `alloc` (`#![forbid(unsafe_code)]`) partajat între `CompositorActor` din KlastOS și distribuția independentă `klastwm` pentru Linux/BSD (X11 și Wayland). Oferă motorul geometric `MasterStack` și `Monocle`, 9 etichete virtuale de spațiu (`1..=9`), redimensionarea dinamică a coloanei Master (`mfact`) și promovarea `zoom`, decodorul de scurtături ANSI pe `35 ms` (`AnsiChordDecoder`), `WelcomeGuideSpec` și paleta `MIDNIGHT_SLATE`.
+- **`klast-core` (`vendor/klast/crates/klast-core` — `https://github.com/klast-os/klast`):** Motor `#![no_std]` + `alloc` (`#![forbid(unsafe_code)]`) partajat între `KlastBrowserActor` din KlastOS și cititorul multiplatformă `klast` (Linux, BSD, macOS, Windows). Include curățarea parametrilor de urmărire (`utm_*`, `fbclid`, `gclid`), rescrierea domeniilor greoaie (`wikipedia.org` $\rightarrow$ `m.wikipedia.org`, `reddit.com` $\rightarrow$ `old.reddit.com`), parserul unificat HTML/Markdown/Gemtext (`DomNode`), exportul Markdown (`dom_to_markdown`), motorul de așezare în pagină (`layout_document`) și paleta `MIDNIGHT_READER`.
 
 ### Cele șapte trăsături pure din `crates/hal`
 
