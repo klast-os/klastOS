@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- ============================================================================
+-- =====================================================
 -- Project 4: Rolling the Dice — 1 Die ASCII Pips & 2 Dice Probability Lab
 -- Run inside KlastOS with: run /examples/en/dice.ks
--- ============================================================================
+-- =====================================================
 
 -- Helper function: draws a crisp ASCII die face with 'o' pips for 1..6
 func draw_die(face)

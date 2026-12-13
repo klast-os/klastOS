@@ -210,10 +210,10 @@ Hai să construim un adevărat **Asistent Interactiv pentru Geometrie** (`calcul
 *(Truc matematic pentru Cerc: Fiindcă lucrăm cu numere întregi rapide, folosim $\pi \approx \frac{314}{100}$ — astfel Lungimea cercului $2\pi r \approx (628 \times r) / 100$, iar Aria $\pi r^2 \approx (314 \times r \times r) / 100$!)*
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Proiectul 1: Calculatorul Interactiv de Geometrie
 -- Salvează ca calculator_geo.ks și rulează cu: run calculator_geo.ks
--- ============================================================================
+-- =====================================================
 
 let alegere = dialog_choice(
     "Laborator Geo",
@@ -293,10 +293,10 @@ Observă ce se întâmplă când creezi o pânză **fără** să apelezi `geo_ax
 * O **stea căzătoare** strălucitoare (`geo_circle` pentru nucleu + `geo_line` pentru coada luminoasă) pe bolta cerească!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Proiectul 2: Constelația Carul Mare și Stea Căzătoare
 -- Salvează ca constelatii.ks și rulează cu: run constelatii.ks
--- ============================================================================
+-- =====================================================
 
 canvas_open("Cerul Nopții - Carul Mare")
 canvas_create(108, 64)
@@ -348,10 +348,10 @@ Desenând rapid o succesiune de **cadre** (*frames*) ușor diferite, făcând o 
    * **Ciocnirea cu peretele:** Dacă marginea mingii atinge peretele stâng sau drept, îi inversăm sensul orizontal (`vx = -vx`)! Dacă atinge tavanul sau podeaua, îi inversăm sensul vertical (`vy = -vy`)!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Proiectul 3: Animație cu Mingea Săltăreață!
 -- Salvează ca minge.ks și rulează cu: run minge.ks  (Apasă Ctrl+C oricând pentru oprire!)
--- ============================================================================
+-- =====================================================
 
 canvas_open("Fizica Mingii Săltărețe")
 
@@ -435,10 +435,10 @@ Indiferent ce număr cade pe primul zar, pe al doilea zar există *întotdeauna*
 > Hazardul adevărat are mici fluctuații pe serii scurte! Dacă arunci o monedă de 4 ori, poți prinde ușor de 3 ori „cap” și o dată „pajură”. În `20` de aruncări, sumele vecine `6` sau `8` (care au câte `5` combinații fiecare!) pot uneori să întreacă suma `7`. Încearcă însă varianta cu **`60 de aruncări`** din `zaruri.ks` și vei vedea cum graficul cu bare capătă forma unui munte cu vârful chiar în jurul numerelor `6, 7, 8`!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Proiectul 4: Datul cu zarul — 1 Zar ASCII și Probabilitățile cu 2 Zaruri
 -- Salvează ca zaruri.ks și rulează cu: run zaruri.ks  (sau: run /examples/ro/zaruri.ks)
--- ============================================================================
+-- =====================================================
 
 -- Funcție ajutătoare: desenează fața unui zar cu puncte 'o' pentru valorile 1..6
 func deseneaza_zar(fata)

@@ -151,7 +151,9 @@ impl Actor for HeartbeatActor {
                 }
             }
             // Opțional: oprește curat ieșirile la comanda `shutdown` / `poweroff`
-            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+            Message::SystemControl(
+                klastos_kernel::SystemCmd::PrepareShutdown,
+            ) => {
                 self.enabled = false;
             }
             _ => {}

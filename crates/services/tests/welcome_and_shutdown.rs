@@ -668,3 +668,72 @@ fn klast_core_browser_and_klastwm_core_compositor_end_to_end() {
         uart.tx_log
     );
 }
+
+#[test]
+fn klastfetch_long_lines_wrap_with_hanging_indent_outside_logo_column() {
+    let disk = SharedRamDisk::new_formatted_fat32();
+    let mut sched = Scheduler::new();
+    let mut uart = MockUart::new();
+    let clock = MockClock::new();
+    let (mock_fb, _shared_fb) = MockFramebuffer::new(1024, 768);
+
+    let tel_id = sched.spawn(Box::new(TelemetryActor::new()));
+    let storage_id = sched.spawn(Box::new(StorageActor::new(disk, true)));
+    let comp_id = sched.spawn(Box::new(CompositorActor::new(mock_fb, true, "AArch64")));
+    let shell_id = sched.spawn(Box::new(ShellActor::new(
+        "Raspberry Pi Zero 2 W / 3B+ (BCM2837, Cortex-A53 AArch64)",
+    )));
+
+    sched.subscribe_ticks(tel_id);
+    sched.subscribe_ticks(storage_id);
+    sched.subscribe_ticks(comp_id);
+    sched.subscribe_ticks(shell_id);
+
+    for _ in 0..55 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Dismiss Welcome modal, spawn a second terminal (`Alt+Enter`) so Master narrows to 561px (68 cols),
+    // pump until `shell-2` registers its window, then focus Master (`Alt+Tab`) and run `klastfetch`.
+    uart.feed_bytes(b"\r\x1b\r");
+    for _ in 0..8 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    uart.feed_bytes(b"\x1b\t");
+    for _ in 0..4 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    uart.tx_log.clear();
+    uart.feed_str("klastfetch\r");
+    for _ in 0..10 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Decode raw UART UTF-8 byte stream (`MockUart` stores `byte as char`) and verify 80-col wrapping.
+    let raw_bytes: Vec<u8> = uart.tx_log.chars().map(|c| c as u8).collect();
+    let utf8_log = String::from_utf8_lossy(&raw_bytes);
+    let fetch_lines: Vec<&str> = utf8_log
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with("klastos>"))
+        .collect();
+    assert!(
+        fetch_lines.len() >= 11,
+        "expected wrapped Board continuation line in klastfetch output, got:\n{utf8_log}"
+    );
+    for line in &fetch_lines {
+        assert!(
+            line.chars().count() <= 79,
+            "UART klastfetch line exceeded 79 columns ({} cols): '{line}'",
+            line.chars().count()
+        );
+    }
+    assert!(
+        utf8_log.contains("AArch64)") && !utf8_log.contains("Cort\nex-A53"),
+        "expected clean word-boundary continuation in klastfetch, got:\n{utf8_log}"
+    );
+}

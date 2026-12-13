@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- ============================================================================
+-- =====================================================
 -- Proiectul Final al Părții a 2-a: Jocul Ghicitorilor lui Mochi
 -- Rulează în KlastOS cu: run /examples/ro/ghicitori.ks
--- ============================================================================
+-- =====================================================
 
 -- 1. Funcție care verifică răspunsul jucătorului (cu literă mică sau mare)
 func verifica_raspuns(raspuns_jucator, varianta_mica, varianta_mare)

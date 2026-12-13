@@ -49,6 +49,10 @@ const PROMPT: &str = "klastos> ";
 const REPL_PROMPT: &str = "ks> ";
 const REPL_CONT_PROMPT: &str = "..> ";
 const KLASTFETCH_ANCHOR: &str = "               klast@klastos";
+/// Width in character cells (`15 * 8 = 120 px`) reserved on the left of `klastfetch` for the `96x96` Mochi logo.
+const KLASTFETCH_LOGO_COLS: usize = 15;
+/// Hanging indent (`15` logo gutter + `11` `"Board    : "`) aligning wrapped `klastfetch` values neatly.
+const KLASTFETCH_VALUE_INDENT: usize = 26;
 const MAX_LINE_LEN: usize = 256;
 const MAX_SCROLLBACK_LINES: usize = 96;
 const PAGER_PAGE_LINES: usize = 20;
@@ -86,6 +90,30 @@ const DLG_HINT_FG: u32 = 0x64748B;
 const DLG_SEL_BG: u32 = 0x184268;
 const DLG_BTN_BG: u32 = 0x38BDF8;
 const DLG_BTN_FG: u32 = 0x06101B;
+
+#[derive(Debug, Clone)]
+struct ScrollbackEntry {
+    text: String,
+    /// Minimum left column preserved on wrapped continuation lines (`0` for normal terminal rows;
+    /// `KLASTFETCH_VALUE_INDENT` / `KLASTFETCH_LOGO_COLS` for `klastfetch` rows so wrapped text
+    /// never crosses into the 15-column `96x96` Mochi logo margin).
+    hanging_indent: usize,
+    /// Marks row 0 (`klast@klastos`) of a `klastfetch` block to anchor the `96x96` Mochi sprite.
+    logo_anchor: bool,
+    /// Clamps decorative horizontal rules (`────`) to `max_cols` instead of wrapping stray dashes.
+    clip_no_wrap: bool,
+}
+
+impl ScrollbackEntry {
+    fn plain(text: String) -> Self {
+        Self {
+            text,
+            hanging_indent: 0,
+            logo_anchor: false,
+            clip_no_wrap: false,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 enum ActiveDialogKind {
@@ -147,7 +175,7 @@ pub struct ShellActor {
     win_width: u32,
     win_height: u32,
     win_focused: bool,
-    scrollback: VecDeque<String>,
+    scrollback: VecDeque<ScrollbackEntry>,
     current_out_line: String,
     term_esc_state: EscState,
     gui_dirty: bool,
@@ -277,10 +305,7 @@ impl ShellActor {
                 '\r' => {}
                 '\n' => {
                     let completed = core::mem::take(&mut self.current_out_line);
-                    if self.scrollback.len() >= MAX_SCROLLBACK_LINES {
-                        self.scrollback.pop_front();
-                    }
-                    self.scrollback.push_back(completed);
+                    self.push_scrollback_entry(ScrollbackEntry::plain(completed));
                 }
                 '\x08' => {
                     let _ = self.current_out_line.pop();
@@ -292,6 +317,13 @@ impl ShellActor {
             }
         }
         self.gui_dirty = true;
+    }
+
+    fn push_scrollback_entry(&mut self, entry: ScrollbackEntry) {
+        if self.scrollback.len() >= MAX_SCROLLBACK_LINES {
+            self.scrollback.pop_front();
+        }
+        self.scrollback.push_back(entry);
     }
 
     fn classify_line_color(line: &str) -> u32 {
@@ -311,6 +343,116 @@ impl ShellActor {
             TOP_ACCENT
         } else {
             TERM_FG_DEFAULT
+        }
+    }
+
+    /// Word-wraps `line` to `max_cols` columns, indenting any continuation lines by at least
+    /// `cont_indent` spaces (falling back to `min_indent` when the window is very narrow) so
+    /// multi-line text beside the `96x96` Mochi badge never crosses into the left logo column.
+    pub(crate) fn wrap_with_hanging_indent(
+        line: &str,
+        max_cols: usize,
+        first_prefix_cols: usize,
+        cont_indent: usize,
+        min_indent: usize,
+    ) -> Vec<String> {
+        let max_c = max_cols.max(1);
+        if line.is_empty() {
+            return alloc::vec![String::new()];
+        }
+
+        let chars: Vec<char> = line.chars().collect();
+        if chars.len() <= max_c {
+            return alloc::vec![String::from(line)];
+        }
+
+        let eff_indent = if cont_indent > 0 && cont_indent + 10 <= max_c {
+            cont_indent
+        } else if min_indent > 0 && min_indent + 4 <= max_c {
+            min_indent
+        } else {
+            0
+        };
+
+        let mut rows = Vec::new();
+
+        // 1. First visual row (already includes leading spaces in `chars`)
+        let min_break = first_prefix_cols.min(max_c);
+        let first_end = if eff_indent > 0 {
+            (min_break + 1..=max_c)
+                .rev()
+                .find(|&idx| idx < chars.len() && chars[idx] == ' ')
+                .unwrap_or(max_c)
+        } else {
+            max_c
+        };
+        rows.push(chars[..first_end].iter().collect());
+
+        let mut pos = first_end;
+        if eff_indent > 0 {
+            while pos < chars.len() && chars[pos] == ' ' {
+                pos += 1;
+            }
+        }
+
+        // 2. Continuation rows (strictly indented past the left Mochi logo column)
+        let avail = max_c.saturating_sub(eff_indent).max(1);
+        let indent_prefix: String = core::iter::repeat_n(' ', eff_indent).collect();
+
+        while pos < chars.len() {
+            let rem = chars.len() - pos;
+            let take = if rem <= avail {
+                rem
+            } else if eff_indent > 0 {
+                (1..=avail)
+                    .rev()
+                    .find(|&off| chars[pos + off] == ' ')
+                    .unwrap_or(avail)
+            } else {
+                avail
+            };
+
+            let mut row = String::with_capacity(eff_indent + take);
+            row.push_str(&indent_prefix);
+            for &ch in &chars[pos..pos + take] {
+                row.push(ch);
+            }
+            rows.push(row);
+
+            pos += take;
+            if eff_indent > 0 {
+                while pos < chars.len() && chars[pos] == ' ' {
+                    pos += 1;
+                }
+            }
+        }
+
+        rows
+    }
+
+    fn wrap_entry_into(
+        entry: &ScrollbackEntry,
+        max_cols: usize,
+        color: u32,
+        out: &mut Vec<(String, u32)>,
+    ) {
+        if entry.clip_no_wrap {
+            out.push((Self::clip_chars(&entry.text, max_cols), color));
+            return;
+        }
+        if entry.hanging_indent == 0 {
+            Self::wrap_line_into(&entry.text, max_cols, color, out);
+            return;
+        }
+        let min_indent = KLASTFETCH_LOGO_COLS.min(entry.hanging_indent);
+        for wrapped in Self::wrap_with_hanging_indent(
+            &entry.text,
+            max_cols,
+            entry.hanging_indent,
+            entry.hanging_indent,
+            min_indent,
+        ) {
+            out.push((wrapped, color));
         }
     }
 
@@ -863,9 +1005,13 @@ impl ShellActor {
         let max_rows = (text_area_h / FONT_HEIGHT).max(2) as usize;
 
         let mut visual_rows: Vec<(String, u32)> = Vec::with_capacity(max_rows + 16);
-        for line in &self.scrollback {
-            let col = Self::classify_line_color(line);
-            Self::wrap_line_into(line, max_cols, col, &mut visual_rows);
+        let mut logo_anchor_rows: Vec<usize> = Vec::new();
+        for entry in &self.scrollback {
+            if entry.logo_anchor {
+                logo_anchor_rows.push(visual_rows.len());
+            }
+            let col = Self::classify_line_color(&entry.text);
+            Self::wrap_entry_into(entry, max_cols, col, &mut visual_rows);
         }
 
         let mut active_line = String::with_capacity(self.current_out_line.len() + 4);
@@ -880,16 +1026,18 @@ impl ShellActor {
         let mut dl = DrawList::with_capacity(visible_slice.len() + 6);
         dl.clear(TERM_BG);
 
+        // Render any visible `96x96` Mochi mascot badges inside the reserved 15-column left gutter
+        let max_badge_bottom = self.win_height.saturating_sub(footer_h) as isize;
+        for anchor_idx in logo_anchor_rows {
+            let rel_rows = (anchor_idx as isize) - (start_idx as isize);
+            let badge_y_signed = (pad_y as isize) + rel_rows * (FONT_HEIGHT as isize) + 24;
+            if badge_y_signed >= (pad_y as isize) && badge_y_signed + 96 <= max_badge_bottom {
+                dl.draw_logo_96(pad_x + 8, badge_y_signed as u32, SPLASH_DARK_FG);
+            }
+        }
+
         for (i, (row_text, fg)) in visible_slice.iter().enumerate() {
             if !row_text.is_empty() {
-                if row_text.starts_with(KLASTFETCH_ANCHOR) {
-                    // Render the `96x96` Mochi mascot alpha-mask badge (`klastos_logo_96.alpha`)
-                    // inside the 15-column left margin right alongside the telemetry rows!
-                    let badge_y = pad_y + (i as u32) * FONT_HEIGHT + 24;
-                    if badge_y + 96 <= self.win_height.saturating_sub(footer_h) {
-                        dl.draw_logo_96(pad_x + 8, badge_y, SPLASH_DARK_FG);
-                    }
-                }
                 dl.draw_text(
                     pad_x,
                     pad_y + (i as u32) * FONT_HEIGHT,
@@ -3371,16 +3519,6 @@ impl ShellActor {
             0
         };
 
-        let plat_max = ((self.win_width / FONT_WIDTH) as usize)
-            .saturating_sub(28)
-            .max(36);
-        let short_plat: String = if self.platform_name.chars().count() <= plat_max {
-            String::from(self.platform_name)
-        } else {
-            let mut s: String = self.platform_name.chars().take(plat_max.saturating_sub(3)).collect();
-            s.push_str("...");
-            s
-        };
         let arch = if self.platform_name.contains("AArch64") {
             "AArch64 (64-bit ARMv8-A)"
         } else if self.platform_name.contains("ARMv6") {
@@ -3397,7 +3535,7 @@ impl ShellActor {
             format!("OS       : KlastOS ({RELEASE_CODENAME})"),
             format!("Mascot   : {MASCOT_NAME}"),
             format!("Arch     : {arch}"),
-            format!("Board    : {short_plat}"),
+            format!("Board    : {}", self.platform_name),
             format!(
                 "Display  : 1024x768 FB (KlastWM {}x{} win)",
                 self.win_width, self.win_height
@@ -3434,21 +3572,54 @@ impl ShellActor {
             "               ",
         ];
 
-        let mut gui_out = String::with_capacity(768);
-        let mut uart_out = String::with_capacity(896);
-        gui_out.push('\n');
-        uart_out.push('\n');
-
+        // 1. Graphical terminal: push hanging-indented entries so dynamic KlastWM tiling/resizing
+        //    always keeps columns `0..15` clear for the `96x96` Mochi logo.
+        self.feed_graphical_terminal("\n");
         for (idx, meta) in meta_lines.iter().enumerate() {
-            let _ = writeln!(gui_out, "               {meta}");
-            let _ = writeln!(uart_out, "{}{meta}", ASCII_MOCHI[idx]);
+            let hanging_indent = if idx >= 2 {
+                KLASTFETCH_VALUE_INDENT
+            } else {
+                KLASTFETCH_LOGO_COLS
+            };
+            self.push_scrollback_entry(ScrollbackEntry {
+                text: format!("               {meta}"),
+                hanging_indent,
+                logo_anchor: idx == 0,
+                clip_no_wrap: idx == 1,
+            });
         }
-        let _ = writeln!(gui_out);
-        let _ = write!(gui_out, "{PROMPT}");
+        self.feed_graphical_terminal(&format!("\n{PROMPT}"));
+
+        // 2. UART serial console (80 cols): word-wrap right-hand metadata inside columns `15..79`
+        //    so wrapped lines never overwrite the 15-column ASCII Mochi column on the left.
+        const UART_RIGHT_COLS: usize = 64; // 15 (ASCII_MOCHI) + 64 = 79 cols
+        let mut uart_right_rows: Vec<String> = Vec::with_capacity(12);
+        for (idx, meta) in meta_lines.iter().enumerate() {
+            if idx == 1 {
+                uart_right_rows.push(Self::clip_chars(meta, UART_RIGHT_COLS));
+            } else {
+                let indent = if idx >= 2 { 11 } else { 0 };
+                for wrapped in
+                    Self::wrap_with_hanging_indent(meta, UART_RIGHT_COLS, indent, indent, 0)
+                {
+                    uart_right_rows.push(wrapped);
+                }
+            }
+        }
+
+        let mut uart_out = String::with_capacity(896);
+        uart_out.push('\n');
+        let total_uart_rows = uart_right_rows.len().max(ASCII_MOCHI.len());
+        for row_i in 0..total_uart_rows {
+            let left_art = ASCII_MOCHI
+                .get(row_i)
+                .copied()
+                .unwrap_or("               ");
+            let right_txt = uart_right_rows.get(row_i).map(String::as_str).unwrap_or("");
+            let _ = writeln!(uart_out, "{left_art}{right_txt}");
+        }
         let _ = writeln!(uart_out);
         let _ = write!(uart_out, "{PROMPT}");
-
-        self.feed_graphical_terminal(&gui_out);
         ctx.emit_console(uart_out);
     }
 
@@ -4425,5 +4596,48 @@ impl Actor for ShellActor {
         }
 
         self.flush_gui_if_dirty(ctx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{KLASTFETCH_LOGO_COLS, KLASTFETCH_VALUE_INDENT, ShellActor};
+    use alloc::string::String;
+
+    #[test]
+    fn klastfetch_hanging_indent_keeps_logo_column_clear_at_all_widths() {
+        let board_line = String::from(
+            "               Board    : Raspberry Pi Zero 2 W / 3B+ (BCM2837, Cortex-A53 AArch64)",
+        );
+
+        for max_cols in [68usize, 53, 42, 30] {
+            let rows = ShellActor::wrap_with_hanging_indent(
+                &board_line,
+                max_cols,
+                KLASTFETCH_VALUE_INDENT,
+                KLASTFETCH_VALUE_INDENT,
+                KLASTFETCH_LOGO_COLS,
+            );
+            assert!(
+                rows.len() >= 2,
+                "expected wrap at width {max_cols}, got {rows:?}"
+            );
+            for (idx, row) in rows.iter().enumerate() {
+                assert!(
+                    row.chars().count() <= max_cols,
+                    "row {idx} overflowed {max_cols} cols: '{row}'"
+                );
+                assert!(
+                    row.chars().take(KLASTFETCH_LOGO_COLS).all(|c| c == ' '),
+                    "row {idx} at width {max_cols} crossed into 15-col logo gutter: '{row}'"
+                );
+                if idx >= 1 && max_cols >= KLASTFETCH_VALUE_INDENT + 10 {
+                    assert!(
+                        row.chars().take(KLASTFETCH_VALUE_INDENT).all(|c| c == ' '),
+                        "continuation row {idx} at width {max_cols} must align to col 26: '{row}'"
+                    );
+                }
+            }
+        }
     }
 }

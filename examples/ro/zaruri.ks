@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- ============================================================================
+-- =====================================================
 -- Proiectul 4: Datul cu zarul — 1 Zar ASCII și Probabilitățile cu 2 Zaruri
 -- Rulează în KlastOS cu: run /examples/ro/zaruri.ks
--- ============================================================================
+-- =====================================================
 
 -- Funcție ajutătoare: desenează fața unui zar cu puncte 'o' pentru valorile 1..6
 func deseneaza_zar(fata)

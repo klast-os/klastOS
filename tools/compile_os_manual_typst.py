@@ -16,7 +16,12 @@ import re
 import shutil
 from pathlib import Path
 
-from compile_manual_typst import escape_typst_str, md_inline_to_typst, strip_emojis
+from compile_manual_typst import (
+    escape_typst_str,
+    md_inline_to_typst,
+    normalize_code_block,
+    strip_emojis,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OS_MANUAL_DIR = REPO_ROOT / "docs" / "os-manual"
@@ -68,6 +73,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
     for fname in OS_CHAPTER_FILES:
         md_path = OS_MANUAL_DIR / lang / fname
         lines = md_path.read_text(encoding="utf-8").splitlines()
+        blocks_since_chap = 0
         i = 0
         while i < len(lines):
             line = lines[i]
@@ -87,7 +93,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     i += 1
                 i += 1  # skip closing ```
                 code_body = "\n".join(code_lines)
-                max_line_len = max((len(cl) for cl in code_lines), default=0)
+                max_line_len = max((len(cl.rstrip()) for cl in code_lines), default=0)
 
                 if fence_lang in ("lua", "ks", "klastscript"):
                     tag = "ks"
@@ -105,10 +111,13 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     or "╔" in code_body
                 )
                 if is_ascii_diagram:
+                    diag_pt = min(5.9, round(504.0 / max(max_line_len, 1), 2))
                     escaped_body = escape_typst_str(code_body)
-                    typ_blocks.append(f'#ascii_diagram("{escaped_body}")\n')
+                    typ_blocks.append(f'#ascii_diagram("{escaped_body}", font_size: {diag_pt}pt)\n')
                 else:
-                    typ_blocks.append(f"````{tag}\n{code_body}\n````\n")
+                    norm_body = normalize_code_block(code_lines, tag, max_cols=58)
+                    typ_blocks.append(f"````{tag}\n{norm_body}\n````\n")
+                blocks_since_chap += 1
                 continue
 
             # Blockquote / Callout `> ...`
@@ -127,6 +136,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     q_typ = md_inline_to_typst(joined_q)
                     lbl = "Architectural Quote" if lang == "en" else "Reper Arhitectural"
                     typ_blocks.append(f'#tech_quote("{lbl}")[{q_typ}]\n')
+                blocks_since_chap += 1
                 continue
 
             # Markdown pipe table `| ... |`
@@ -165,6 +175,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     typ_blocks.append(
                         f"#os_table(columns: {col_spec}, font_size: {font_sz}, header: ({hdr_cells},),\n    {body_joined}\n)\n"
                     )
+                    blocks_since_chap += 1
                 continue
 
             # Headings `#` .. `####`
@@ -176,6 +187,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
 
                 if lvl == 1:
                     typ_blocks.append(f"#pagebreak(weak: true)\n= {title_typ}\n")
+                    blocks_since_chap = 0
                 elif lvl == 2:
                     typ_blocks.append(f"== {title_typ}\n")
                 else:
@@ -191,6 +203,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     typ_blocks.append(
                         f'#os_figure("../assets/vec_os_actor_topology_{lang}.svg", width: 99%)[{escape_typst_str(cap)}]\n'
                     )
+                    blocks_since_chap += 1
                 elif "2.2" in raw_title:
                     cap = (
                         "Figure 2.1 — BCM2835/BCM2837 Physical Memory Map & Four-Stage Bare-Metal Boot Pipeline"
@@ -200,6 +213,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     typ_blocks.append(
                         f'#os_figure("../assets/vec_os_boot_memory_{lang}.svg", width: 99%)[{escape_typst_str(cap)}]\n'
                     )
+                    blocks_since_chap += 1
                 elif "4.2" in raw_title:
                     cap = (
                         "Figure 4.1 — KlastWM Master-Stack Tiling (56% : 44%) Running ShellActor, KlastEdit, and KlastBrowser"
@@ -209,6 +223,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     typ_blocks.append(
                         f'#os_figure("../assets/desktop_tiling.png", width: 92%)[{escape_typst_str(cap)}]\n'
                     )
+                    blocks_since_chap += 1
 
                 i += 1
                 continue
@@ -232,6 +247,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     else:
                         break
                 typ_blocks.append("\n".join(ul_lines) + "\n")
+                blocks_since_chap += 1
                 continue
 
             # Ordered list (`1. ...`)
@@ -251,7 +267,8 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                             i += 1
                         i += 1
                         tag = fence_lang if fence_lang in ("ini", "bash", "rust") else "txt"
-                        indented = "\n".join("  " + cl for cl in [f"````{tag}"] + c_buf + ["````"])
+                        norm_list_code = normalize_code_block(c_buf, tag, max_cols=50).splitlines()
+                        indented = "\n".join("  " + cl for cl in [f"````{tag}"] + norm_list_code + ["````"])
                         ol_lines.append(indented)
                         continue
                     m_ol = re.match(r"^(\s*)\d+\.\s+(.+)$", cur_l)
@@ -269,6 +286,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     else:
                         break
                 typ_blocks.append("\n".join(ol_lines) + "\n")
+                blocks_since_chap += 1
                 continue
 
             # Standard paragraph
@@ -287,6 +305,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                 p_lines.append(nxt_s)
                 i += 1
             typ_blocks.append(md_inline_to_typst(" ".join(p_lines)) + "\n")
+            blocks_since_chap += 1
 
     return "\n".join(typ_blocks)
 
@@ -590,13 +609,26 @@ def build_os_interior_typst(lang: str, wireo: bool = False) -> str:
   theme: "klast_print.tmTheme",
 )
 
-#show raw.where(block: false): box.with(
-  fill: luma(242),
-  stroke: 0.35pt + luma(205),
-  inset: (x: 1.1mm, y: 0.15mm),
-  outset: (y: 0.65mm),
-  radius: 1.6pt,
-)
+#show raw.where(block: false): it => {{
+  if it.text.len() <= 18 {{
+    box(
+      fill: luma(242),
+      stroke: 0.35pt + luma(205),
+      inset: (x: 1.1mm, y: 0.15mm),
+      outset: (y: 0.65mm),
+      radius: 1.6pt,
+      it,
+    )
+  }} else {{
+    highlight(
+      fill: luma(242),
+      stroke: 0.35pt + luma(205),
+      radius: 1.6pt,
+      extent: 0.8pt,
+      it,
+    )
+  }}
+}}
 
 #show raw.where(block: true): it => {{
   if it.lang == "diagram" {{
@@ -614,7 +646,7 @@ def build_os_interior_typst(lang: str, wireo: bool = False) -> str:
   )
 }}
 
-#let ascii_diagram(content_str) = {{
+#let ascii_diagram(content_str, font_size: 5.9pt) = {{
   set par(justify: false, leading: 0.34em)
   block(
     width: 100%,
@@ -626,7 +658,7 @@ def build_os_interior_typst(lang: str, wireo: bool = False) -> str:
     below: 3.2mm,
     breakable: false,
   )[
-    #show raw: set text(font: "DejaVu Sans Mono", size: 5.9pt, fill: luma(15))
+    #show raw: set text(font: "DejaVu Sans Mono", size: font_size, fill: luma(15))
     #raw(content_str, block: true, lang: "diagram")
   ]
 }}

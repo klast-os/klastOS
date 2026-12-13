@@ -444,10 +444,10 @@ A sosit momentul să unim **toate superputerile din Partea a 2-a** — decizii `
 *(Sfat: Acest joc este deja preinstalat în `/examples/ro/ghicitori.ks` — îl poți juca oricând cu `run /examples/ro/ghicitori.ks` sau îți poți inventa propriile ghicitori cu `edit ghicitori.ks`!)*
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Proiect Final: Jocul Ghicitorilor (ghicitori.ks)
 -- Rulează cu: run ghicitori.ks  (sau: run /examples/ro/ghicitori.ks)
--- ============================================================================
+-- =====================================================
 
 -- 1. Funcție care verifică răspunsul jucătorului (cu literă mică sau mare)
 func verifica_raspuns(raspuns_jucator, varianta_mica, varianta_mare)

@@ -152,7 +152,9 @@ impl Actor for HeartbeatActor {
                 }
             }
             // Optional: drive outputs low cleanly during orderly `shutdown` / `poweroff`
-            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+            Message::SystemControl(
+                klastos_kernel::SystemCmd::PrepareShutdown,
+            ) => {
                 self.enabled = false;
             }
             _ => {}

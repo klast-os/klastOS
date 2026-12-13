@@ -43,6 +43,194 @@ def escape_typst_str(s: str) -> str:
     return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
+DECO_RUN_RE = re.compile(r"([=\-─═*~#_])\1{3,}")
+
+
+def clamp_decoration_runs(line: str, max_cols: int) -> str:
+    """Shrinks repeated decorative character runs (`=====`, `-----`, `─────`, `*****`, etc.)
+    so the line never exceeds `max_cols` and never overflows its parent code/text box."""
+    if len(line) <= max_cols or not DECO_RUN_RE.search(line):
+        return line
+    spans: list[list[int | str]] = [
+        [m.start(), m.end(), m.group(1)] for m in DECO_RUN_RE.finditer(line)
+    ]
+    if not spans:
+        return line
+    lengths = [int(sp[1]) - int(sp[0]) for sp in spans]
+    excess = len(line) - max_cols
+    while excess > 0:
+        best_idx = -1
+        best_len = 4
+        for idx, cur_len in enumerate(lengths):
+            if cur_len > best_len:
+                best_len = cur_len
+                best_idx = idx
+        if best_idx < 0:
+            break
+        lengths[best_idx] -= 1
+        excess -= 1
+    out_parts: list[str] = []
+    pos = 0
+    for (start, end, ch), new_len in zip(spans, lengths):
+        out_parts.append(line[pos : int(start)])
+        out_parts.append(str(ch) * new_len)
+        pos = int(end)
+    out_parts.append(line[pos:])
+    return "".join(out_parts)
+
+
+def split_overlong_token(tok: str, limit: int) -> list[str]:
+    """Splits a single unbroken token exceeding `limit` at safe punctuation boundaries."""
+    if len(tok) <= limit or limit < 8:
+        return [tok]
+    chunks: list[str] = []
+    rem = tok
+    while len(rem) > limit:
+        cut = -1
+        # Prefer breaking right after safe punctuation delimiters within [limit//3 .. limit]
+        for idx in range(limit - 1, max(limit // 3, 4) - 1, -1):
+            ch = rem[idx]
+            if ch in ("(", ",", "/", "|", ";", "+"):
+                cut = idx + 1
+                break
+            if ch == ":" and idx > 0 and rem[idx - 1] == ":":
+                cut = idx + 1
+                break
+            if ch in ("_", "-") and idx + 1 < len(rem) and rem[idx + 1] not in ("_", "-"):
+                cut = idx + 1
+                break
+        if cut <= 0:
+            cut = limit
+        chunks.append(rem[:cut])
+        rem = rem[cut:]
+    if rem:
+        chunks.append(rem)
+    return chunks
+
+
+def wrap_comment_line(indent: str, marker: str, body: str, max_cols: int) -> list[str]:
+    """Word-wraps a single-line code comment to `max_cols`, keeping the comment marker on
+    every continuation line so multiline project headers stay neatly framed."""
+    first_prefix = f"{indent}{marker}" + (" " if body else "")
+    if len(first_prefix) + len(body) <= max_cols:
+        return [f"{first_prefix}{body}".rstrip()]
+
+    # Preserve extra hanging alignment for numbered step comments like `-- 1. ...`
+    extra_hang = "  " if re.match(r"^(\d+\.|[-*])\s+", body) else ""
+    cont_prefix = f"{indent}{marker} {extra_hang}"
+    if len(cont_prefix) > max_cols // 2:
+        cont_prefix = f"{indent}{marker} "
+
+    words: list[str] = []
+    for raw_w in body.split():
+        avail = max(12, max_cols - len(cont_prefix))
+        words.extend(split_overlong_token(raw_w, avail))
+
+    wrapped: list[str] = []
+    cur_prefix = first_prefix
+    cur_words: list[str] = []
+    cur_len = len(cur_prefix)
+
+    for w in words:
+        sep = 1 if cur_words else 0
+        if cur_words and cur_len + sep + len(w) > max_cols:
+            wrapped.append(cur_prefix + " ".join(cur_words))
+            cur_prefix = cont_prefix
+            cur_words = [w]
+            cur_len = len(cur_prefix) + len(w)
+        else:
+            cur_words.append(w)
+            cur_len += sep + len(w)
+
+    if cur_words:
+        wrapped.append(cur_prefix + " ".join(cur_words))
+    return wrapped if wrapped else [first_prefix.rstrip()]
+
+
+def normalize_code_block(code_lines: list[str], tag: str, max_cols: int = 56) -> str:
+    """Normalizes a fenced code block so decorative banners (`=====`, `-----`, etc.),
+    wide comments, and overlong unbroken tokens always fit strictly inside the PDF code box."""
+    out_lines: list[str] = []
+    for raw_line in code_lines:
+        line = raw_line.expandtabs(4).rstrip()
+        line = clamp_decoration_runs(line, max_cols)
+
+        if len(line) <= max_cols:
+            out_lines.append(line)
+            continue
+
+        # Check language-appropriate single-line comment prefix
+        comment_m: re.Match[str] | None = None
+        if tag == "ks":
+            comment_m = re.match(r"^(\s*)(--)\s?(.*)$", line)
+        elif tag == "rust":
+            comment_m = re.match(r"^(\s*)(///|//!|//)\s?(.*)$", line)
+        elif tag in ("bash", "sh", "ini", "toml"):
+            if not line.lstrip().startswith(("#[", "#![")):
+                comment_m = re.match(r"^(\s*)(#)\s?(.*)$", line)
+        elif tag == "txt":
+            comment_m = re.match(r"^(\s*)(--|#)\s?(.*)$", line)
+
+        if comment_m:
+            indent, marker, body = comment_m.group(1), comment_m.group(2), comment_m.group(3)
+            body = clamp_decoration_runs(body, max(12, max_cols - len(indent) - len(marker) - 1))
+            out_lines.extend(wrap_comment_line(indent, marker, body, max_cols))
+            continue
+
+        # Non-comment code line: check if `indent + first_token` or any unbroken token overflows
+        indent_m = re.match(r"^(\s*)(.*)$", line)
+        indent = indent_m.group(1) if indent_m else ""
+        rest = indent_m.group(2) if indent_m else line
+        raw_tokens = rest.split(" ")
+        has_overlong_tok = any(
+            (len(indent) + len(t) > max_cols if ti == 0 else len(t) > max_cols - 4)
+            for ti, t in enumerate(raw_tokens)
+        )
+        if not has_overlong_tok:
+            out_lines.append(line)
+            continue
+
+        cont_indent = indent + "    "
+        if len(cont_indent) > max_cols // 2:
+            cont_indent = "    "
+        cur = indent
+        for tok in raw_tokens:
+            if not tok:
+                if len(cur) + 1 <= max_cols:
+                    cur += " "
+                continue
+            avail = max(12, max_cols - len(cont_indent))
+            pieces = split_overlong_token(tok, avail if cur.strip() else max(12, max_cols - len(indent)))
+            for pi, piece in enumerate(pieces):
+                sep = " " if (pi == 0 and cur.strip()) else ""
+                if cur.strip() and len(cur) + len(sep) + len(piece) > max_cols:
+                    out_lines.append(cur.rstrip())
+                    cur = cont_indent + piece
+                else:
+                    cur = cur + sep + piece
+        if cur.strip():
+            out_lines.append(cur.rstrip())
+
+    return "\n".join(out_lines)
+
+
+def inject_inline_code_wrap_hints(inner: str) -> str:
+    """Clamps excessive inline decorative runs and inserts zero-width wrap hints (`\\u200b`)
+    after `|`, `/`, `::`, and `,` inside long unbroken inline-code tokens so narrow table
+    cells and margins never overflow."""
+    s = clamp_decoration_runs(inner, 44)
+    if len(s) <= 18:
+        return s
+
+    def hint_token(tok: str) -> str:
+        if len(tok) <= 16:
+            return tok
+        t = re.sub(r"(\||::|/|,)(?=\S)", "\\1\u200b", tok)
+        return t
+
+    return " ".join(hint_token(part) for part in s.split(" "))
+
+
 def md_inline_to_typst(text: str) -> str:
     """Converts Markdown inline formatting (`**bold**`, `*italic*`, `` `code` ``, `[lbl](url)`, `$math$`)
     into safe Typst markup."""
@@ -57,10 +245,11 @@ def md_inline_to_typst(text: str) -> str:
         tokens.append(val)
         return f"\x00TOK{idx}\x00"
 
-    # 1. Inline code `` `...` `` -> `#raw("...")`
+    # 1. Inline code `` `...` `` -> `#raw("...")` (with zero-width wrap hints for long tokens)
     def repl_code(m: re.Match[str]) -> str:
-        inner = m.group(1)
-        return stash(f'#raw("{escape_typst_str(inner)}")')
+        inner = inject_inline_code_wrap_hints(m.group(1))
+        escaped = escape_typst_str(inner).replace("\u200b", "\\u{200b}")
+        return stash(f'#raw("{escaped}")')
 
     s = re.sub(r"`([^`]+)`", repl_code, s)
 
@@ -197,403 +386,500 @@ def resolve_print_asset(md_img_src: str) -> str:
     return f"../assets/{stem}.png"
 
 
-def convert_markdown_chapters_to_typst(lang: str) -> str:
-    """Converts all 3 Markdown parts for `lang` ('en' or 'ro') into Typst body markup."""
+def convert_md_lines_to_typst(lines: list[str], lang: str, allow_pagebreaks: bool = True) -> str:
+    """Converts a slice of Markdown lines for `lang` ('en' or 'ro') into Typst markup.
+    Page breaks are emitted strictly for Parts, Chapters (H1), and Projects (not Lessons)."""
     typ_blocks: list[str] = []
+    blocks_since_major_hd = 0
+    in_project = False
+
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+
+        if not stripped or stripped == "---":
+            i += 1
+            continue
+
+        # Code block ```lua ... ``` or ```text ... ```
+        if stripped.startswith("```"):
+            fence_lang = stripped[3:].strip()
+            code_lines: list[str] = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                code_lines.append(lines[i])
+                i += 1
+            i += 1  # closing ```
+            code_body_raw = "\n".join(code_lines)
+            max_line_len = max((len(cl.rstrip()) for cl in code_lines), default=0)
+            tag = "ks" if fence_lang in ("lua", "ks", "klastscript") else "txt"
+            is_ascii_diag = tag == "txt" and (
+                "+---" in code_body_raw or "[ / ]" in code_body_raw or max_line_len > 50
+            )
+            if is_ascii_diag:
+                diag_pt = min(6.2, round(504.0 / max(max_line_len, 1), 2))
+                typ_blocks.append(
+                    f'#ascii_diagram("{escape_typst_str(code_body_raw)}", font_size: {diag_pt}pt)\n'
+                )
+            else:
+                norm_body = normalize_code_block(code_lines, tag, max_cols=56)
+                typ_blocks.append(f"````{tag}\n{norm_body}\n````\n")
+            blocks_since_major_hd += 1
+            continue
+
+        # Display math `$$ ... $$`
+        if stripped.startswith("$$") and stripped.endswith("$$") and len(stripped) > 4:
+            inner = stripped[2:-2].strip()
+            typ_math = md_inline_to_typst(f"${inner}$")
+            # Promote `$...$` to display `$ ... $`
+            if typ_math.startswith("$") and typ_math.endswith("$"):
+                typ_blocks.append(f"$ {typ_math[1:-1]} $\n")
+            else:
+                typ_blocks.append(f"{typ_math}\n")
+            blocks_since_major_hd += 1
+            i += 1
+            continue
+
+        # Image `![alt](src)` followed optionally by `*caption*`
+        img_m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
+        if img_m:
+            alt_txt, img_src = img_m.group(1), img_m.group(2)
+            print_src = resolve_print_asset(img_src)
+            i += 1
+            cap_txt = alt_txt
+            # Check if next non-empty line is `*caption*`
+            j = i
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j < len(lines) and re.match(r"^\*[^*].+\*$", lines[j].strip()):
+                cap_txt = lines[j].strip()[1:-1].strip()
+                i = j + 1
+            cap_typ = md_inline_to_typst(cap_txt)
+            # Scale vector SVGs cleanly to 98% of the 117.4mm column; keep raster illustrations >300 DPI at 96%
+            if "tui_dialog" in print_src or "boot_splash" in print_src:
+                width_pct = "78%"
+            elif print_src.endswith(".svg"):
+                width_pct = "98%"
+            else:
+                width_pct = "96%"
+            typ_blocks.append(f'#book_figure("{print_src}", width: {width_pct})[{cap_typ}]\n')
+            blocks_since_major_hd += 1
+            continue
+
+        # Callout / Blockquote `> ...` -> Distinct `💡 Did You Know?` vs `🛟 Safety Net` boxes
+        if stripped.startswith(">"):
+            q_lines: list[str] = []
+            while i < len(lines) and lines[i].strip().startswith(">"):
+                q_lines.append(lines[i].strip()[1:].strip())
+                i += 1
+            kind = "dyk"
+            if q_lines and q_lines[0].startswith("[!"):
+                tag_u = q_lines[0].upper()
+                if "WARN" in tag_u or "IMPORTANT" in tag_u or "CAUTION" in tag_u:
+                    kind = "safety"
+                else:
+                    kind = "dyk"
+                q_lines = q_lines[1:]
+
+            raw_first = q_lines[0] if q_lines else ""
+            if "🛟" in raw_first or "Safety Net" in raw_first or "Plasă de siguranță" in raw_first:
+                kind = "safety"
+            elif "💡" in raw_first or "Did You Know" in raw_first or "Știați că" in raw_first:
+                kind = "dyk"
+
+            box_title_raw = ""
+            if q_lines:
+                m_bt = re.match(r"^\*\*([^*]+)\*\*\s*(.*)$", q_lines[0])
+                if m_bt:
+                    box_title_raw = strip_emojis(m_bt.group(1)).rstrip(":")
+                    rest_first = m_bt.group(2).strip()
+                    if rest_first:
+                        q_lines[0] = rest_first
+                    else:
+                        q_lines = q_lines[1:]
+
+            default_badge = (
+                ("Safety Net" if lang == "en" else "Plasă de siguranță")
+                if kind == "safety"
+                else ("Did You Know?" if lang == "en" else "Știați că?")
+            )
+
+            badge_label = default_badge
+            topic_sub = ""
+            if box_title_raw:
+                if "—" in box_title_raw:
+                    left_b, right_t = box_title_raw.split("—", 1)
+                    left_b = left_b.strip()
+                    right_t = right_t.strip()
+                    if any(
+                        k in left_b
+                        for k in ("Did You Know", "Știați că", "Safety Net", "Plasă de siguranță")
+                    ):
+                        badge_label = left_b
+                        topic_sub = right_t
+                    else:
+                        topic_sub = box_title_raw
+                elif any(
+                    k in box_title_raw
+                    for k in ("Did You Know", "Știați că", "Safety Net", "Plasă de siguranță")
+                ):
+                    badge_label = box_title_raw
+                else:
+                    topic_sub = box_title_raw
+
+            body_typ = md_inline_to_typst(" ".join(q_lines))
+            topic_typ = md_inline_to_typst(topic_sub) if topic_sub else ""
+            fn_name = "safety_net_box" if kind == "safety" else "did_you_know_box"
+            typ_blocks.append(
+                f'#{fn_name}("{escape_typst_str(badge_label)}", [{topic_typ}])[{body_typ}]\n'
+            )
+            blocks_since_major_hd += 1
+            continue
+
+        # Pipe Table `| ... |`
+        if stripped.startswith("|") and stripped.endswith("|"):
+            t_rows: list[str] = []
+            while i < len(lines) and lines[i].strip().startswith("|") and lines[i].strip().endswith("|"):
+                t_rows.append(lines[i].strip())
+                i += 1
+            parsed_rows: list[list[str]] = []
+            for r in t_rows:
+                # Split outside backticks & `$`
+                s_in = r[1:-1]
+                cells: list[str] = []
+                cur_c: list[str] = []
+                in_bt = False
+                in_m = False
+                for ch in s_in:
+                    if ch == "`":
+                        in_bt = not in_bt
+                        cur_c.append(ch)
+                    elif ch == "$" and not in_bt:
+                        in_m = not in_m
+                        cur_c.append(ch)
+                    elif ch == "|" and not in_bt and not in_m:
+                        cells.append("".join(cur_c).strip())
+                        cur_c = []
+                    else:
+                        cur_c.append(ch)
+                cells.append("".join(cur_c).strip())
+                # Skip separator row (`:---`)
+                if all(all(c in ":- " for c in cell) and "-" in cell for cell in cells):
+                    continue
+                parsed_rows.append(cells)
+
+            if parsed_rows:
+                ncols = len(parsed_rows[0])
+                is_compact = ncols >= 5
+                if ncols == 2:
+                    col_spec = "(38%, 62%)"
+                elif ncols == 3:
+                    mid_hdr = parsed_rows[0][1].lower()
+                    if "return" in mid_hdr or "returnează" in mid_hdr:
+                        col_spec = "(32%, 20%, 48%)"
+                    else:
+                        col_spec = "(26%, 30%, 44%)"
+                elif ncols == 4:
+                    col_spec = "(26%, 28%, 10%, 36%)"
+                elif ncols == 6:
+                    col_spec = "(6.5%, 33.0%, 11.5%, 19.0%, 12.5%, 17.5%)"
+                else:
+                    col_spec = f"({', '.join(['1fr'] * ncols)})"
+
+                def fmt_table_cell(raw_cell: str, col_idx: int) -> str:
+                    stripped_cb = raw_cell.strip().strip("*").strip("`").strip()
+                    if ncols == 6 and col_idx == 0 and stripped_cb == "[ ]":
+                        return "[#align(center + horizon)[#box(width: 2.9mm, height: 2.9mm, stroke: 0.65pt + luma(40), radius: 0.5pt, fill: white)]]"
+                    return f"[{md_inline_to_typst(raw_cell)}]"
+
+                hdr_cells = ", ".join(
+                    fmt_table_cell(c, ci) for ci, c in enumerate(parsed_rows[0])
+                )
+                body_cells_list: list[str] = []
+                for brow in parsed_rows[1:]:
+                    padded = (brow + [""] * ncols)[:ncols]
+                    for ci, c in enumerate(padded):
+                        body_cells_list.append(fmt_table_cell(c, ci))
+                body_joined = ",\n    ".join(body_cells_list)
+                compact_arg = "compact: true, " if is_compact else ""
+                typ_blocks.append(
+                    f"#book_table({compact_arg}columns: {col_spec}, header: ({hdr_cells},),\n    {body_joined}\n)\n"
+                )
+                blocks_since_major_hd += 1
+            continue
+
+        # Headings `#` .. `#####`
+        m_hd = re.match(r"^(#{1,5})\s+(.+)$", stripped)
+        if m_hd:
+            lvl = len(m_hd.group(1))
+            raw_title = strip_emojis(m_hd.group(2))
+            title_typ = md_inline_to_typst(raw_title)
+
+            # Detect Challenge / Bonus Challenge sections and wrap them in a styled Challenge Banner!
+            is_challenge_item = any(
+                kw in raw_title
+                for kw in (
+                    "Challenge 1:",
+                    "Challenge 2:",
+                    "Challenge 3:",
+                    "Provocarea 1:",
+                    "Provocarea 2:",
+                    "Provocarea 3:",
+                )
+            )
+            is_hint_item = raw_title.startswith(("Hint for ", "Indiciu pentru "))
+            is_project_item = raw_title.startswith(("Project ", "Proiectul "))
+            is_projects_umbrella = lvl == 2 and raw_title.startswith("12.4 ")
+            is_capstone_h1 = lvl == 1 and (
+                "Capstone Project" in raw_title or "Proiectul Final" in raw_title
+            )
+
+            if is_challenge_item:
+                typ_blocks.append(f'#challenge_heading("{escape_typst_str(raw_title)}")\n')
+            elif is_hint_item:
+                typ_blocks.append(f'#hint_heading("{escape_typst_str(raw_title)}")\n')
+            elif lvl == 1:
+                if allow_pagebreaks:
+                    typ_blocks.append(f"#pagebreak(weak: true)\n= {title_typ}\n")
+                else:
+                    typ_blocks.append(f"= {title_typ}\n")
+                blocks_since_major_hd = 0
+                in_project = is_capstone_h1
+            elif lvl == 2:
+                if allow_pagebreaks and (is_projects_umbrella or in_project):
+                    typ_blocks.append("#pagebreak(weak: true)\n")
+                typ_blocks.append(f"== {title_typ}\n")
+                if is_projects_umbrella:
+                    blocks_since_major_hd = 0
+                in_project = False
+            elif lvl == 3:
+                if is_project_item:
+                    if allow_pagebreaks and blocks_since_major_hd > 0:
+                        typ_blocks.append("#pagebreak(weak: true)\n")
+                    blocks_since_major_hd = 0
+                    in_project = True
+                elif in_project:
+                    # Close preceding project cleanly before trailing non-project H3 (e.g. Answers)
+                    if allow_pagebreaks:
+                        typ_blocks.append("#pagebreak(weak: true)\n")
+                    in_project = False
+                typ_blocks.append(f"== {title_typ}\n")
+            else:
+                typ_blocks.append(f"=== {title_typ}\n")
+
+            # Inject companion pure-vector SVG diagrams right after key headings!
+            if "3.4" in raw_title and ("Tree" in raw_title or "Arborele" in raw_title):
+                vec_cap = (
+                    "Visual Diagram: The Upside-Down File System Tree on Your KlastOS microSD Card"
+                    if lang == "en"
+                    else "Diagramă Vizuală: Arborele Sistemului de Fișiere de pe Cardul microSD KlastOS"
+                )
+                typ_blocks.append(
+                    f'#book_figure("../assets/vec_filesystem_tree_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
+                )
+                blocks_since_major_hd += 1
+            elif "9.2" in raw_title and ("Braille" in raw_title or "geo_axes" in raw_title):
+                vec_cap = (
+                    "Vector Diagram: The Cartesian Plane (X, Y), Quadrants I–IV, and Treasure Trail A → B → C"
+                    if lang == "en"
+                    else "Diagramă Vectorială: Planul Cartezian (X, Y), Cadranele I–IV și Traseul A → B → C"
+                )
+                typ_blocks.append(
+                    f'#book_figure("../assets/vec_cartesian_plane_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
+                )
+                blocks_since_major_hd += 1
+            elif "10.2" in raw_title and ("geo_rect" in raw_title or "geo_circle" in raw_title):
+                vec_cap = (
+                    "Vector Diagram: 30–40–50 Right Triangle Proof (Left) and Concentric Circles in a 50×50 Square (Right)"
+                    if lang == "en"
+                    else "Diagramă Vectorială: Triunghiul Dreptunghic 30–40–50 (Stânga) și Cercuri Concentrice în Pătrat 50×50 (Dreapta)"
+                )
+                typ_blocks.append(
+                    f'#book_figure("../assets/vec_shapes_plate_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
+                )
+                blocks_since_major_hd += 1
+            elif ("Project 2:" in raw_title or "Proiectul 2:" in raw_title) and ("Constellations" in raw_title or "Constelații" in raw_title):
+                vec_cap = (
+                    "Vector Diagram: Big Dipper 7-Star Coordinate Plot & Bouncing Ball Wall-Reflection Vectors"
+                    if lang == "en"
+                    else "Diagramă Vectorială: Cele 7 Stele din Carul Mare și Vectorii Ricoșeului Mingii din Perete"
+                )
+                typ_blocks.append(
+                    f'#book_figure("../assets/vec_lab_projects_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
+                )
+                blocks_since_major_hd += 1
+            elif ("Project 4:" in raw_title or "Proiectul 4:" in raw_title) and ("Dice" in raw_title or "zarul" in raw_title):
+                vec_cap = (
+                    "Probability Pyramid: Out of 36 Two-Dice Pairs, Sum 7 Has 6 Combinations vs. Only 1 for Sum 2 or 12!"
+                    if lang == "en"
+                    else "Piramida Probabilităților: Din 36 de Perechi de Zaruri, Suma 7 Are 6 Combinații, față de 1 pentru 2 sau 12!"
+                )
+                typ_blocks.append(
+                    f'#book_figure("../assets/vec_dice_probability_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
+                )
+                blocks_since_major_hd += 1
+
+            i += 1
+            continue
+
+        # Unordered list item (`* ...` or `- ...`, possibly with nested `  1. ` or `  * `)
+        if re.match(r"^[-*]\s+", stripped):
+            list_lines: list[str] = []
+            while i < len(lines):
+                cur_l = lines[i]
+                cur_s = cur_l.strip()
+                if not cur_s:
+                    break
+                m_ul = re.match(r"^(\s*)[-*]\s+(.+)$", cur_l)
+                m_ol = re.match(r"^(\s*)\d+\.\s+(.+)$", cur_l)
+                if m_ul:
+                    indent = "  " if len(m_ul.group(1)) >= 2 else ""
+                    list_lines.append(f"{indent}- {md_inline_to_typst(m_ul.group(2))}")
+                    i += 1
+                elif m_ol and len(m_ol.group(1)) >= 2:
+                    list_lines.append(f"  + {md_inline_to_typst(m_ol.group(2))}")
+                    i += 1
+                elif cur_l.startswith("  ") and list_lines:
+                    list_lines[-1] += " " + md_inline_to_typst(cur_s)
+                    i += 1
+                else:
+                    break
+            typ_blocks.append("\n".join(list_lines) + "\n")
+            blocks_since_major_hd += 1
+            continue
+
+        # Ordered list item (`1. ...`)
+        if re.match(r"^\d+\.\s+", stripped):
+            olist_lines: list[str] = []
+            while i < len(lines):
+                cur_l = lines[i]
+                cur_s = cur_l.strip()
+                if not cur_s:
+                    break
+                # Check fenced code block indented inside numbered list item (Chapter 2.3!)
+                if cur_s.startswith("```"):
+                    fence_lang = cur_s[3:].strip()
+                    c_buf: list[str] = []
+                    i += 1
+                    while i < len(lines) and not lines[i].strip().startswith("```"):
+                        c_buf.append(lines[i].strip())
+                        i += 1
+                    i += 1
+                    tag = "ks" if fence_lang in ("lua", "ks") else "txt"
+                    norm_list_code = normalize_code_block(c_buf, tag, max_cols=50).splitlines()
+                    indented_code = "\n".join("  " + cl for cl in [f"````{tag}"] + norm_list_code + ["````"])
+                    olist_lines.append(indented_code)
+                    continue
+                m_ol = re.match(r"^(\s*)\d+\.\s+(.+)$", cur_l)
+                m_ul = re.match(r"^(\s*)[-*]\s+(.+)$", cur_l)
+                if m_ol:
+                    indent = "  " if len(m_ol.group(1)) >= 2 else ""
+                    olist_lines.append(f"{indent}+ {md_inline_to_typst(m_ol.group(2))}")
+                    i += 1
+                elif m_ul and len(m_ul.group(1)) >= 2:
+                    olist_lines.append(f"  - {md_inline_to_typst(m_ul.group(2))}")
+                    i += 1
+                elif cur_l.startswith("  ") and olist_lines:
+                    olist_lines[-1] += " " + md_inline_to_typst(cur_s)
+                    i += 1
+                else:
+                    break
+            typ_blocks.append("\n".join(olist_lines) + "\n")
+            blocks_since_major_hd += 1
+            continue
+
+        # Standard paragraph
+        p_lines: list[str] = [stripped]
+        i += 1
+        while i < len(lines):
+            nxt_s = lines[i].strip()
+            if (
+                not nxt_s
+                or nxt_s == "---"
+                or nxt_s.startswith(("```", "#", ">", "|", "![", "$$"))
+                or re.match(r"^[-*]\s+", nxt_s)
+                or re.match(r"^\d+\.\s+", nxt_s)
+            ):
+                break
+            p_lines.append(nxt_s)
+            i += 1
+        typ_blocks.append(md_inline_to_typst(" ".join(p_lines)) + "\n")
+        blocks_since_major_hd += 1
+
+    return "\n".join(typ_blocks)
+
+
+def convert_markdown_chapters_to_typst(lang: str) -> str:
+    """Converts all 4 Markdown parts for `lang` ('en' or 'ro') into Typst body markup,
+    emitting a dedicated full-page Part Title Page at the beginning of each Part."""
+    typ_parts: list[str] = []
 
     for part_idx, fname in enumerate(CHAPTER_FILES, 1):
         md_path = MANUAL_DIR / lang / fname
         lines = md_path.read_text(encoding="utf-8").splitlines()
 
         i = 0
-        while i < len(lines):
-            line = lines[i]
-            stripped = line.strip()
-
-            # Skip redundant part-level H1 & bold part subtitle at lines 1..4 of each part file;
-            # instead emit a clean Part Divider banner!
-            if i == 0 and stripped.startswith("# "):
+        part_sub = ""
+        if lines and lines[0].strip().startswith("# "):
+            i = 1
+            while i < len(lines) and (
+                not lines[i].strip()
+                or lines[i].strip().startswith(("**Part", "**Partea"))
+                or lines[i].strip() == "---"
+            ):
+                if lines[i].strip().startswith(("**Part", "**Partea")):
+                    part_sub = strip_emojis(lines[i].strip().strip("*")).strip()
                 i += 1
-                part_sub = ""
-                while i < len(lines) and (
-                    not lines[i].strip()
-                    or lines[i].strip().startswith(("**Part", "**Partea"))
-                    or lines[i].strip() == "---"
-                ):
-                    if lines[i].strip().startswith(("**Part", "**Partea")):
-                        part_sub = lines[i].strip().strip("*")
-                    i += 1
-                if part_sub:
-                    typ_blocks.append(
-                        f'#pagebreak(weak: true)\n#part_banner("{escape_typst_str(strip_emojis(part_sub))}")\n'
-                    )
-                continue
 
-            if not stripped or stripped == "---":
-                i += 1
-                continue
-
-            # Code block ```lua ... ``` or ```text ... ```
-            if stripped.startswith("```"):
-                fence_lang = stripped[3:].strip()
-                code_lines: list[str] = []
-                i += 1
-                while i < len(lines) and not lines[i].strip().startswith("```"):
-                    code_lines.append(lines[i])
-                    i += 1
-                i += 1  # closing ```
-                code_body = "\n".join(code_lines)
-                max_line_len = max((len(cl) for cl in code_lines), default=0)
-                tag = "ks" if fence_lang in ("lua", "ks", "klastscript") else "txt"
-                is_ascii_diag = tag == "txt" and (
-                    "+---" in code_body or "[ / ]" in code_body or max_line_len > 50
-                )
-                if is_ascii_diag:
-                    typ_blocks.append(f'#ascii_diagram("{escape_typst_str(code_body)}")\n')
-                else:
-                    typ_blocks.append(f"````{tag}\n{code_body}\n````\n")
-                continue
-
-            # Display math `$$ ... $$`
-            if stripped.startswith("$$") and stripped.endswith("$$") and len(stripped) > 4:
-                inner = stripped[2:-2].strip()
-                typ_math = md_inline_to_typst(f"${inner}$")
-                # Promote `$...$` to display `$ ... $`
-                if typ_math.startswith("$") and typ_math.endswith("$"):
-                    typ_blocks.append(f"$ {typ_math[1:-1]} $\n")
-                else:
-                    typ_blocks.append(f"{typ_math}\n")
-                i += 1
-                continue
-
-            # Image `![alt](src)` followed optionally by `*caption*`
-            img_m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
-            if img_m:
-                alt_txt, img_src = img_m.group(1), img_m.group(2)
-                print_src = resolve_print_asset(img_src)
-                i += 1
-                cap_txt = alt_txt
-                # Check if next non-empty line is `*caption*`
-                j = i
-                while j < len(lines) and not lines[j].strip():
-                    j += 1
-                if j < len(lines) and re.match(r"^\*[^*].+\*$", lines[j].strip()):
-                    cap_txt = lines[j].strip()[1:-1].strip()
-                    i = j + 1
-                cap_typ = md_inline_to_typst(cap_txt)
-                # Scale vector SVGs cleanly to 98% of the 117.4mm column; keep raster illustrations >300 DPI at 96%
-                if "tui_dialog" in print_src or "boot_splash" in print_src:
-                    width_pct = "78%"
-                elif print_src.endswith(".svg"):
-                    width_pct = "98%"
-                else:
-                    width_pct = "96%"
-                typ_blocks.append(f'#book_figure("{print_src}", width: {width_pct})[{cap_typ}]\n')
-                continue
-
-            # Callout / Blockquote `> ...` -> Distinct `💡 Did You Know?` vs `🛟 Safety Net` boxes
-            if stripped.startswith(">"):
-                q_lines: list[str] = []
-                while i < len(lines) and lines[i].strip().startswith(">"):
-                    q_lines.append(lines[i].strip()[1:].strip())
-                    i += 1
-                kind = "dyk"
-                if q_lines and q_lines[0].startswith("[!"):
-                    tag_u = q_lines[0].upper()
-                    if "WARN" in tag_u or "IMPORTANT" in tag_u or "CAUTION" in tag_u:
-                        kind = "safety"
-                    else:
-                        kind = "dyk"
-                    q_lines = q_lines[1:]
-
-                raw_first = q_lines[0] if q_lines else ""
-                if "🛟" in raw_first or "Safety Net" in raw_first or "Plasă de siguranță" in raw_first:
-                    kind = "safety"
-                elif "💡" in raw_first or "Did You Know" in raw_first or "Știați că" in raw_first:
-                    kind = "dyk"
-
-                box_title_raw = ""
-                if q_lines:
-                    m_bt = re.match(r"^\*\*([^*]+)\*\*\s*(.*)$", q_lines[0])
-                    if m_bt:
-                        box_title_raw = strip_emojis(m_bt.group(1)).rstrip(":")
-                        rest_first = m_bt.group(2).strip()
-                        if rest_first:
-                            q_lines[0] = rest_first
-                        else:
-                            q_lines = q_lines[1:]
-
-                default_badge = (
-                    ("Safety Net" if lang == "en" else "Plasă de siguranță")
-                    if kind == "safety"
-                    else ("Did You Know?" if lang == "en" else "Știați că?")
-                )
-
-                badge_label = default_badge
-                topic_sub = ""
-                if box_title_raw:
-                    if "—" in box_title_raw:
-                        left_b, right_t = box_title_raw.split("—", 1)
-                        left_b = left_b.strip()
-                        right_t = right_t.strip()
-                        if any(
-                            k in left_b
-                            for k in ("Did You Know", "Știați că", "Safety Net", "Plasă de siguranță")
-                        ):
-                            badge_label = left_b
-                            topic_sub = right_t
-                        else:
-                            topic_sub = box_title_raw
-                    elif any(
-                        k in box_title_raw
-                        for k in ("Did You Know", "Știați că", "Safety Net", "Plasă de siguranță")
-                    ):
-                        badge_label = box_title_raw
-                    else:
-                        topic_sub = box_title_raw
-
-                body_typ = md_inline_to_typst(" ".join(q_lines))
-                topic_typ = md_inline_to_typst(topic_sub) if topic_sub else ""
-                fn_name = "safety_net_box" if kind == "safety" else "did_you_know_box"
-                typ_blocks.append(
-                    f'#{fn_name}("{escape_typst_str(badge_label)}", [{topic_typ}])[{body_typ}]\n'
-                )
-                continue
-
-            # Pipe Table `| ... |`
-            if stripped.startswith("|") and stripped.endswith("|"):
-                t_rows: list[str] = []
-                while i < len(lines) and lines[i].strip().startswith("|") and lines[i].strip().endswith("|"):
-                    t_rows.append(lines[i].strip())
-                    i += 1
-                parsed_rows: list[list[str]] = []
-                for r in t_rows:
-                    # Split outside backticks & `$`
-                    s_in = r[1:-1]
-                    cells: list[str] = []
-                    cur_c: list[str] = []
-                    in_bt = False
-                    in_m = False
-                    for ch in s_in:
-                        if ch == "`":
-                            in_bt = not in_bt
-                            cur_c.append(ch)
-                        elif ch == "$" and not in_bt:
-                            in_m = not in_m
-                            cur_c.append(ch)
-                        elif ch == "|" and not in_bt and not in_m:
-                            cells.append("".join(cur_c).strip())
-                            cur_c = []
-                        else:
-                            cur_c.append(ch)
-                    cells.append("".join(cur_c).strip())
-                    # Skip separator row (`:---`)
-                    if all(all(c in ":- " for c in cell) and "-" in cell for cell in cells):
-                        continue
-                    parsed_rows.append(cells)
-
-                if parsed_rows:
-                    ncols = len(parsed_rows[0])
-                    is_compact = ncols >= 5
-                    if ncols == 2:
-                        col_spec = "(38%, 62%)"
-                    elif ncols == 3:
-                        mid_hdr = parsed_rows[0][1].lower()
-                        if "return" in mid_hdr or "returnează" in mid_hdr:
-                            col_spec = "(32%, 20%, 48%)"
-                        else:
-                            col_spec = "(26%, 30%, 44%)"
-                    elif ncols == 4:
-                        col_spec = "(26%, 28%, 10%, 36%)"
-                    elif ncols == 6:
-                        col_spec = "(6.5%, 33.0%, 11.5%, 19.0%, 12.5%, 17.5%)"
-                    else:
-                        col_spec = f"({', '.join(['1fr'] * ncols)})"
-
-                    def fmt_table_cell(raw_cell: str, col_idx: int) -> str:
-                        stripped_cb = raw_cell.strip().strip("*").strip("`").strip()
-                        if ncols == 6 and col_idx == 0 and stripped_cb == "[ ]":
-                            return "[#align(center + horizon)[#box(width: 2.9mm, height: 2.9mm, stroke: 0.65pt + luma(40), radius: 0.5pt, fill: white)]]"
-                        return f"[{md_inline_to_typst(raw_cell)}]"
-
-                    hdr_cells = ", ".join(
-                        fmt_table_cell(c, ci) for ci, c in enumerate(parsed_rows[0])
-                    )
-                    body_cells_list: list[str] = []
-                    for brow in parsed_rows[1:]:
-                        padded = (brow + [""] * ncols)[:ncols]
-                        for ci, c in enumerate(padded):
-                            body_cells_list.append(fmt_table_cell(c, ci))
-                    body_joined = ",\n    ".join(body_cells_list)
-                    compact_arg = "compact: true, " if is_compact else ""
-                    typ_blocks.append(
-                        f"#book_table({compact_arg}columns: {col_spec}, header: ({hdr_cells},),\n    {body_joined}\n)\n"
-                    )
-                continue
-
-            # Headings `#` .. `#####`
-            m_hd = re.match(r"^(#{1,5})\s+(.+)$", stripped)
-            if m_hd:
-                lvl = len(m_hd.group(1))
-                raw_title = strip_emojis(m_hd.group(2))
-                title_typ = md_inline_to_typst(raw_title)
-
-                # Detect Challenge / Bonus Challenge sections and wrap them in a styled Challenge Banner!
-                is_challenge_item = any(
-                    kw in raw_title
-                    for kw in (
-                        "Challenge 1:",
-                        "Challenge 2:",
-                        "Challenge 3:",
-                        "Provocarea 1:",
-                        "Provocarea 2:",
-                        "Provocarea 3:",
-                    )
-                )
-                is_hint_item = raw_title.startswith(("Hint for ", "Indiciu pentru "))
-
-                if is_challenge_item:
-                    typ_blocks.append(f'#challenge_heading("{escape_typst_str(raw_title)}")\n')
-                elif is_hint_item:
-                    typ_blocks.append(f'#hint_heading("{escape_typst_str(raw_title)}")\n')
-                elif lvl == 1:
-                    typ_blocks.append(f"#pagebreak(weak: true)\n= {title_typ}\n")
-                elif lvl in (2, 3):
-                    typ_blocks.append(f"== {title_typ}\n")
-                else:
-                    typ_blocks.append(f"=== {title_typ}\n")
-
-                # Inject companion pure-vector SVG diagrams right after key headings!
-                if "3.4" in raw_title and ("Tree" in raw_title or "Arborele" in raw_title):
-                    vec_cap = (
-                        "Visual Diagram: The Upside-Down File System Tree on Your KlastOS microSD Card"
-                        if lang == "en"
-                        else "Diagramă Vizuală: Arborele Sistemului de Fișiere de pe Cardul microSD KlastOS"
-                    )
-                    typ_blocks.append(
-                        f'#book_figure("../assets/vec_filesystem_tree_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
-                    )
-                elif "9.2" in raw_title and ("Braille" in raw_title or "geo_axes" in raw_title):
-                    vec_cap = (
-                        "Vector Diagram: The Cartesian Plane (X, Y), Quadrants I–IV, and Treasure Trail A → B → C"
-                        if lang == "en"
-                        else "Diagramă Vectorială: Planul Cartezian (X, Y), Cadranele I–IV și Traseul A → B → C"
-                    )
-                    typ_blocks.append(
-                        f'#book_figure("../assets/vec_cartesian_plane_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
-                    )
-                elif "10.2" in raw_title and ("geo_rect" in raw_title or "geo_circle" in raw_title):
-                    vec_cap = (
-                        "Vector Diagram: 30–40–50 Right Triangle Proof (Left) and Concentric Circles in a 50×50 Square (Right)"
-                        if lang == "en"
-                        else "Diagramă Vectorială: Triunghiul Dreptunghic 30–40–50 (Stânga) și Cercuri Concentrice în Pătrat 50×50 (Dreapta)"
-                    )
-                    typ_blocks.append(
-                        f'#book_figure("../assets/vec_shapes_plate_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
-                    )
-                elif ("Project 2:" in raw_title or "Proiectul 2:" in raw_title) and ("Constellations" in raw_title or "Constelații" in raw_title):
-                    vec_cap = (
-                        "Vector Diagram: Big Dipper 7-Star Coordinate Plot & Bouncing Ball Wall-Reflection Vectors"
-                        if lang == "en"
-                        else "Diagramă Vectorială: Cele 7 Stele din Carul Mare și Vectorii Ricoșeului Mingii din Perete"
-                    )
-                    typ_blocks.append(
-                        f'#book_figure("../assets/vec_lab_projects_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
-                    )
-                elif ("Project 4:" in raw_title or "Proiectul 4:" in raw_title) and ("Dice" in raw_title or "zarul" in raw_title):
-                    vec_cap = (
-                        "Probability Pyramid: Out of 36 Two-Dice Pairs, Sum 7 Has 6 Combinations vs. Only 1 for Sum 2 or 12!"
-                        if lang == "en"
-                        else "Piramida Probabilităților: Din 36 de Perechi de Zaruri, Suma 7 Are 6 Combinații, față de 1 pentru 2 sau 12!"
-                    )
-                    typ_blocks.append(
-                        f'#book_figure("../assets/vec_dice_probability_{lang}.svg", width: 98%)[{escape_typst_str(vec_cap)}]\n'
-                    )
-
-                i += 1
-                continue
-
-            # Unordered list item (`* ...` or `- ...`, possibly with nested `  1. ` or `  * `)
-            if re.match(r"^[-*]\s+", stripped):
-                list_lines: list[str] = []
-                while i < len(lines):
-                    cur_l = lines[i]
-                    cur_s = cur_l.strip()
-                    if not cur_s:
-                        break
-                    m_ul = re.match(r"^(\s*)[-*]\s+(.+)$", cur_l)
-                    m_ol = re.match(r"^(\s*)\d+\.\s+(.+)$", cur_l)
-                    if m_ul:
-                        indent = "  " if len(m_ul.group(1)) >= 2 else ""
-                        list_lines.append(f"{indent}- {md_inline_to_typst(m_ul.group(2))}")
-                        i += 1
-                    elif m_ol and len(m_ol.group(1)) >= 2:
-                        list_lines.append(f"  + {md_inline_to_typst(m_ol.group(2))}")
-                        i += 1
-                    elif cur_l.startswith("  ") and list_lines:
-                        list_lines[-1] += " " + md_inline_to_typst(cur_s)
-                        i += 1
-                    else:
-                        break
-                typ_blocks.append("\n".join(list_lines) + "\n")
-                continue
-
-            # Ordered list item (`1. ...`)
-            if re.match(r"^\d+\.\s+", stripped):
-                olist_lines: list[str] = []
-                while i < len(lines):
-                    cur_l = lines[i]
-                    cur_s = cur_l.strip()
-                    if not cur_s:
-                        break
-                    # Check fenced code block indented inside numbered list item (Chapter 2.3!)
-                    if cur_s.startswith("```"):
-                        fence_lang = cur_s[3:].strip()
-                        c_buf: list[str] = []
-                        i += 1
-                        while i < len(lines) and not lines[i].strip().startswith("```"):
-                            c_buf.append(lines[i].strip())
-                            i += 1
-                        i += 1
-                        tag = "ks" if fence_lang in ("lua", "ks") else "txt"
-                        indented_code = "\n".join("  " + cl for cl in [f"````{tag}"] + c_buf + ["````"])
-                        olist_lines.append(indented_code)
-                        continue
-                    m_ol = re.match(r"^(\s*)\d+\.\s+(.+)$", cur_l)
-                    m_ul = re.match(r"^(\s*)[-*]\s+(.+)$", cur_l)
-                    if m_ol:
-                        indent = "  " if len(m_ol.group(1)) >= 2 else ""
-                        olist_lines.append(f"{indent}+ {md_inline_to_typst(m_ol.group(2))}")
-                        i += 1
-                    elif m_ul and len(m_ul.group(1)) >= 2:
-                        olist_lines.append(f"  - {md_inline_to_typst(m_ul.group(2))}")
-                        i += 1
-                    elif cur_l.startswith("  ") and olist_lines:
-                        olist_lines[-1] += " " + md_inline_to_typst(cur_s)
-                        i += 1
-                    else:
-                        break
-                typ_blocks.append("\n".join(olist_lines) + "\n")
-                continue
-
-            # Standard paragraph
-            p_lines: list[str] = [stripped]
+        # Collect any Part-level welcome/overview lines before the first `# Chapter` H1
+        intro_lines: list[str] = []
+        while i < len(lines) and not re.match(r"^#\s+", lines[i].strip()):
+            intro_lines.append(lines[i])
             i += 1
-            while i < len(lines):
-                nxt_s = lines[i].strip()
-                if (
-                    not nxt_s
-                    or nxt_s == "---"
-                    or nxt_s.startswith(("```", "#", ">", "|", "![", "$$"))
-                    or re.match(r"^[-*]\s+", nxt_s)
-                    or re.match(r"^\d+\.\s+", nxt_s)
-                ):
-                    break
-                p_lines.append(nxt_s)
-                i += 1
-            typ_blocks.append(md_inline_to_typst(" ".join(p_lines)) + "\n")
 
-    return "\n".join(typ_blocks)
+        if part_sub:
+            if ":" in part_sub:
+                p_kicker, p_title = (seg.strip() for seg in part_sub.split(":", 1))
+            else:
+                p_kicker = f"Part {part_idx}" if lang == "en" else f"Partea {part_idx}"
+                p_title = part_sub
+
+            intro_heading_typ = ""
+            cleaned_intro: list[str] = []
+            saw_first = False
+            for il in intro_lines:
+                ils = il.strip()
+                if not saw_first and not ils:
+                    continue
+                if not saw_first and ils.startswith("### "):
+                    intro_heading_typ = md_inline_to_typst(strip_emojis(ils[4:].strip()))
+                    saw_first = True
+                    continue
+                saw_first = True
+                cleaned_intro.append(il)
+
+            intro_body_typ = convert_md_lines_to_typst(
+                cleaned_intro, lang, allow_pagebreaks=False
+            ).strip()
+
+            p_title_typ = md_inline_to_typst(p_title)
+            fallback_scope = (
+                "Chapter 12: Breadboards, Sensors, Servos, Audio & OLED  •  Quick Reference Appendix"
+                if lang == "en"
+                else "Capitolul 12: Breadboard, Senzori, Servomotoare, Sunet și OLED  •  Anexa Rapidă"
+            )
+            has_intro_lit = "true" if intro_body_typ else "false"
+            intro_arg = f"[\n{intro_body_typ}\n]" if intro_body_typ else "[]"
+            typ_parts.append(
+                f'#part_title_page("{escape_typst_str(p_kicker)}", [{p_title_typ}], '
+                f'[{intro_heading_typ}], "{escape_typst_str(fallback_scope)}", has_intro: {has_intro_lit}){intro_arg}\n'
+            )
+
+        rest_typ = convert_md_lines_to_typst(lines[i:], lang, allow_pagebreaks=True)
+        typ_parts.append(rest_typ)
+
+    return "\n".join(typ_parts)
 
 
 def build_interior_typst(lang: str, wireo: bool = False) -> str:
@@ -855,9 +1141,10 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
     }}
     let pg = here().page()
     let is_lab = query(selector(<lab-notes-pg>)).any(m => m.location().page() == pg)
-    // Suppress running header on pages where a new Level-1 Chapter opens
+    let is_part = query(selector(<part-divider-pg>)).any(m => m.location().page() == pg)
+    // Suppress running header on Part Divider pages and pages where a new Level-1 Chapter opens
     let chap_here = query(selector(heading.where(level: 1))).any(h => h.location().page() == pg)
-    if chap_here and not is_lab {{
+    if (chap_here or is_part) and not is_lab {{
       return
     }}
     let prev_chaps = query(selector(heading.where(level: 1)).before(here()))
@@ -912,13 +1199,26 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
   theme: "klast_print.tmTheme",
 )
 
-#show raw.where(block: false): box.with(
-  fill: luma(242),
-  stroke: 0.35pt + luma(205),
-  inset: (x: 1.2mm, y: 0.2mm),
-  outset: (y: 0.7mm),
-  radius: 1.8pt,
-)
+#show raw.where(block: false): it => {{
+  if it.text.len() <= 18 {{
+    box(
+      fill: luma(242),
+      stroke: 0.35pt + luma(205),
+      inset: (x: 1.2mm, y: 0.2mm),
+      outset: (y: 0.7mm),
+      radius: 1.8pt,
+      it,
+    )
+  }} else {{
+    highlight(
+      fill: luma(242),
+      stroke: 0.35pt + luma(205),
+      radius: 1.8pt,
+      extent: 0.8pt,
+      it,
+    )
+  }}
+}}
 
 #show raw.where(block: true): it => {{
   if it.lang == "diagram" {{
@@ -932,11 +1232,11 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
     radius: (right: 2.5pt, left: 0.8pt),
     inset: (x: 3mm, y: 2.6mm),
     breakable: true,
-    [#set text(font: "DejaVu Sans Mono", size: 8.6pt, fill: {code_fill}); #it],
+    [#set text(font: "DejaVu Sans Mono", size: 8.4pt, fill: {code_fill}); #it],
   )
 }}
 
-#let ascii_diagram(content_str) = {{
+#let ascii_diagram(content_str, font_size: 6.2pt) = {{
   set par(justify: false, leading: 0.36em)
   block(
     width: 100%,
@@ -948,7 +1248,7 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
     below: 3.4mm,
     breakable: false,
   )[
-    #show raw: set text(font: "DejaVu Sans Mono", size: 6.2pt, fill: rgb("#231C18"))
+    #show raw: set text(font: "DejaVu Sans Mono", size: font_size, fill: rgb("#231C18"))
     #raw(content_str, block: true, lang: "diagram")
   ]
 }}
@@ -982,19 +1282,86 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
   ]
 }}
 
-// Helper macros for Part Banners, Figures, Tables, and Callout Boxes
-#let part_banner(label_str) = {{
-  block(
-    width: 100%,
-    fill: rgb("#FDF3DF"),
-    stroke: 0.8pt + rgb("#D99B38"),
-    radius: 4pt,
-    inset: (x: 3.5mm, y: 2.4mm),
-    above: 0mm,
-    below: 3.8mm,
-    breakable: false,
-  )[
-    #align(center)[#text(size: 8.8pt, weight: "bold", tracking: 0.4pt, fill: rgb("#6B370A"))[#upper(label_str)]]
+// Helper macros for Full-Page Part Divider Pages, Figures, Tables, and Callout Boxes
+#let part_title_page(kicker_str, title_body, intro_heading_body, scope_str, has_intro: false, intro_body) = {{
+  pagebreak(weak: true)
+  block(width: 100%, height: 100%, breakable: false)[
+    #metadata("part-divider") <part-divider-pg>
+    #set text(hyphenate: false)
+    #v(1fr)
+    #align(center)[
+      #box(
+        fill: rgb("#2F7D80"),
+        stroke: 0.8pt + rgb("#1F5A5C"),
+        radius: 14pt,
+        inset: (x: 5.5mm, y: 2.1mm),
+      )[
+        #text(size: 10.2pt, weight: "bold", tracking: 1.4pt, fill: rgb("#FFFDF8"))[#upper(kicker_str)]
+      ]
+      #v(5.5mm)
+      #block(width: 94%)[
+        #set par(justify: false, leading: 0.38em)
+        #text(size: 21pt, weight: "bold", fill: rgb("#231C18"))[#title_body]
+      ]
+      #v(4.8mm)
+      #grid(
+        columns: (26mm, 7mm, 26mm),
+        align: center + horizon,
+        line(length: 100%, stroke: 1.4pt + rgb("#E5A446")),
+        circle(radius: 2.0pt, fill: rgb("#D8654F")),
+        line(length: 100%, stroke: 1.4pt + rgb("#2F7D80")),
+      )
+    ]
+    #if has_intro {{
+      v(6.5mm)
+      block(
+        width: 100%,
+        fill: rgb("#FDF8EE"),
+        stroke: (
+          left: 3.0pt + rgb("#E5A446"),
+          top: 0.6pt + rgb("#E5CFA6"),
+          right: 0.6pt + rgb("#E5CFA6"),
+          bottom: 0.6pt + rgb("#E5CFA6"),
+        ),
+        radius: 5pt,
+        inset: (x: 4.8mm, y: 4.2mm),
+      )[
+        #if intro_heading_body != [] {{
+          set par(justify: false)
+          text(size: 11.2pt, weight: "bold", fill: rgb("#C2513C"))[#intro_heading_body]
+          v(1.8mm)
+        }}
+        #set text(size: 9.7pt, fill: rgb("#2B2118"), hyphenate: true)
+        #set par(justify: true, leading: 0.52em, spacing: 0.82em)
+        #intro_body
+      ]
+    }} else {{
+      v(9mm)
+      align(center)[
+        #box(
+          fill: rgb("#FCE5B8"),
+          stroke: 1.8pt + rgb("#E5A446"),
+          radius: 50%,
+          inset: 2.2mm,
+        )[
+          #box(
+            fill: rgb("#FFFDF8"),
+            stroke: 0.9pt + rgb("#2F7D80"),
+            radius: 50%,
+            inset: 3.8mm,
+            clip: true,
+          )[
+            #image("../assets/klastos_logo_300dpi_warmcover.png", width: 42mm)
+          ]
+        ]
+        #v(6mm)
+        #block(width: 88%)[
+          #set par(justify: false, leading: 0.46em)
+          #text(size: 9.8pt, style: "italic", fill: rgb("#5A483C"))[#scope_str]
+        ]
+      ]
+    }}
+    #v(1.2fr)
   ]
 }}
 

@@ -1,8 +1,8 @@
 -- SPDX-License-Identifier: GPL-3.0-only
--- ============================================================================
+-- =====================================================
 -- Part 2 Capstone Project: Mochi's Riddle Quiz
 -- Run inside KlastOS with: run /examples/en/riddles.ks
--- ============================================================================
+-- =====================================================
 
 -- 1. Function checking if the player's answer matches (lowercase or capitalized)
 func check_answer(player_guess, lower_word, cap_word)

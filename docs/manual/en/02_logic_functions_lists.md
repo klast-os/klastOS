@@ -444,10 +444,10 @@ Before typing code, let's sketch our plan:
 *(Tip: This exact game is pre-loaded on KlastOS, so you can play it right away with `run /examples/en/riddles.ks`, or copy it with `cp /examples/en/riddles.ks riddles.ks` and invent your own riddles with `edit riddles.ks`!)*
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Part 2 Capstone Project: Mochi's Riddle Quiz
 -- Save as riddles.ks and run with: run riddles.ks  (or: run /examples/en/riddles.ks)
--- ============================================================================
+-- =====================================================
 
 -- 1. Function checking if the player's answer matches (lowercase or capitalized)
 func check_answer(player_guess, lower_word, cap_word)

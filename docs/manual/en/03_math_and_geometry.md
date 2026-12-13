@@ -210,10 +210,10 @@ Let's build a real interactive **Geometry Homework Helper** (`geo_calc.ks`)!
 *(Math Note for Circles: Since KlastScript works with fast whole numbers, we use $\pi \approx \frac{314}{100}$ — so Circumference $2\pi r \approx (628 \times r) / 100$ and Area $\pi r^2 \approx (314 \times r \times r) / 100$!)*
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Project 1: Interactive Geometry Calculator
 -- Save as geo_calc.ks and run with: run geo_calc.ks
--- ============================================================================
+-- =====================================================
 
 let choice = dialog_choice(
     "Geometry Lab",
@@ -293,10 +293,10 @@ In `constellations.ks`, we combine:
 * A blazing **shooting star** (`geo_circle` head + `geo_line` tail) streaking across the upper sky!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Project 2: Night-Sky Constellation & Shooting Star
 -- Save as constellations.ks and run with: run constellations.ks
--- ============================================================================
+-- =====================================================
 
 canvas_open("Night Sky - Big Dipper")
 canvas_create(108, 64)
@@ -348,10 +348,10 @@ By drawing a sequence of slightly different **frames**, pausing for a fraction o
    * **Wall Collision Check:** If the ball's edge reaches the left/right wall, flip its horizontal direction (`vx = -vx`)! If it reaches the top/bottom wall, flip its vertical direction (`vy = -vy`)!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Project 3: Bouncing Ball Physics Animation!
 -- Save as bounce.ks and run with: run bounce.ks  (Press Ctrl+C anytime to stop!)
--- ============================================================================
+-- =====================================================
 
 canvas_open("Bouncing Ball Physics")
 
@@ -435,10 +435,10 @@ No matter what number lands on the first die, there is *always* an exact partner
 > True randomness is bumpy in small batches! If you flip a fair coin 4 times, you might easily get 3 heads and 1 tail. In `20` rolls, `6` or `8` (which each have `5` combinations!) will occasionally beat `7`. Run the **`60 Rolls`** option in `dice.ks`, and watch the bar chart climb into a mountain peak centered right around `6, 7, 8`!
 
 ```lua
--- ============================================================================
+-- =====================================================
 -- Project 4: Rolling the Dice — 1 Die ASCII Pips & 2 Dice Probability Lab
 -- Save as dice.ks and run with: run dice.ks  (or try: run /examples/en/dice.ks)
--- ============================================================================
+-- =====================================================
 
 -- Helper function: draws a crisp ASCII die face with 'o' pips for 1..6
 func draw_die(face)
