@@ -162,6 +162,31 @@ pub mod cpu {
         core::hint::spin_loop();
     }
 
+    /// Cleanly flushes barriers, masks interrupts, and parks the ARMv6/ARMv7 core in a
+    /// low-power `WFI`/`WFE` halt loop after an orderly OS `shutdown` / `poweroff`.
+    #[inline(always)]
+    pub fn park_for_poweroff() -> ! {
+        dsb();
+        #[cfg(target_arch = "arm")]
+        // SAFETY: Masking IRQ/FIQ and issuing architectural ARMv6 Wait-For-Interrupt + `wfe`
+        // safely parks the CPU in minimal-power idle state until power is unplugged.
+        unsafe {
+            core::arch::asm!("cpsid if", options(nomem, nostack));
+            loop {
+                core::arch::asm!(
+                    "mcr p15, 0, {zero}, c7, c0, 4",
+                    "wfe",
+                    zero = in(reg) 0u32,
+                    options(nomem, nostack),
+                );
+            }
+        }
+        #[cfg(not(target_arch = "arm"))]
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+
     /// Masks interrupts and halts the processor core indefinitely in low-power wait (`WFE`).
     #[inline(always)]
     pub fn halt_forever() -> ! {

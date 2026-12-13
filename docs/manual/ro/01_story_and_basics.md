@@ -110,6 +110,7 @@ Imaginează-ți o bucătărie aglomerată: dacă un singur bucătar încearcă s
 * **`CompositorActor` (`KlastWM`)** — artistul care aranjează ordonat ferestrele una lângă alta pe ecran.
 * **`ShellActor`** — pupitrul tău de comandă (`klastos>`), atent la ce scrii la tastatură.
 * **`GpioActor`** — paznicul grijuliu al pinilor metalici de pe Raspberry Pi.
+* **`ArcadeActor`** — maestrul jocurilor retro integrate (`games`).
 * **`ScriptActor`** — alergătorul plin de energie lansat de fiecare dată când *tu* pornești un program **KlastScript**!
 
 > [!IMPORTANT]
@@ -124,7 +125,9 @@ Imaginează-ți o bucătărie aglomerată: dacă un singur bucătar încearcă s
 
 *KlastOS aranjând terminalul, editorul KlastEdit și documentația unul lângă altul*
 
-După ce KlastOS termină pornirea, vei vedea fereastra **Terminalului** cu un indicator (*prompt*) care arată așa:
+La prima pornire de pe cardul microSD, **Mochi** te întâmpină în mijlocul ecranului cu fereastra **Welcome & Quick-Start Guide**, care îți arată dintr-o privire scurtăturile de tastatură, comenzile de bază și oprirea sigură. Apasă **`Enter`**, **`Space`** sau **`Esc`** ca să închizi cartonașul — KlastOS salvează un mic semn (`/.welcomed`) pe cardul SD ca să nu te întrerupă la pornirile viitoare, iar tu îl poți redeschide oricând scriind **`welcome`** (sau **`guide`**)!
+
+Odată ajuns în fereastra **Terminalului**, vei vedea un indicator (*prompt*) care arată așa:
 
 `klastos> `
 
@@ -132,12 +135,19 @@ Acest indicator este modul prin care KlastOS îți spune: *„Te ascult! Ce vrei
 
 | Comandă | Ce face |
 | :--- | :--- |
+| `welcome` *(sau `guide`)* | Redeschide oricând fereastra cu ghidul rapid al lui Mochi (**Welcome & Quick-Start Guide**). |
 | `help` | Afișează lista tuturor comenzilor disponibile în terminal. |
 | `klastfetch` | Afișează insigna cu Mochi împreună cu memoria, timpul de funcționare și procesorul! |
 | `ls` | Arată fișierele din dosarul curent (`ls /examples/ro` arată exemplele în limba română deja instalate!). |
 | `edit salut.ks` | Deschide fișierul `salut.ks` în **`KlastEdit`**, editorul tău de cod integrat. |
 | `run salut.ks` | Rulează (execută) programul tău KlastScript! |
 | `repl` | Deschide modul interactiv rapid KlastScript (`ks> `). Scrie `exit` pentru a ieși. |
+| `games` | Arată jocurile arcade integrate (`snake`, `tetris`, `pong`, `batty`) și tabelul recordurilor! |
+| `shutdown` | Salvează în siguranță toate datele pe cardul SD și îți confirmă când poți deconecta alimentarea. |
+
+> [!IMPORTANT]
+> **🛟 Plasă de siguranță — Folosește mereu `shutdown` înainte să scoți alimentarea!**
+> Plăcuța Raspberry Pi nu are o baterie internă ca un laptop, așa că scoaterea bruscă a cablului USB în timp ce `StorageActor` scrie pe cardul microSD este ca și cum ai smulge caietul de sub stilou în mijlocul unei propoziții! Când ai terminat lucrul, scrie **`shutdown`** (sau apasă **`Alt+Shift+Q`**) și așteaptă o secundă ecranul de confirmare al lui Mochi: ***„SD card synced. It is now safe to unplug your Raspberry Pi.”*** Abia apoi scoate cablul USB sau oprește bateria externă, iar fișierele tale vor rămâne mereu intacte!
 
 ---
 
@@ -224,8 +234,9 @@ Gândește-te la o **cutie japoneză Bento** cu compartimente perfecte sau la pl
 | :--- | :--- |
 | **`Alt+Tab`** | **Schimbă fereastra activă:** Mută chenarul luminos de pe o fereastră pe următoarea *(Sfat: `Ctrl+N` face același lucru și prin conexiune serială!)*. |
 | **`Alt+M`** | **Modul Monocle (Ecran complet):** Mărește fereastra activă pe **tot ecranul** (`[M] MONOCLE`); apasă din nou **`Alt+M`** ca să revii la mozaicul alăturat (`[]= TILING`) *(Sfat: funcționează și `Ctrl+T`!)*. |
-| **`Alt+Enter`** | **Deschide / Activează Terminalul:** Te duce imediat la o fereastră de terminal `klastos>` gata de comenzi. |
+| **`Alt+Enter`** | **Deschide un Terminal Nou:** Deschide o fereastră nou-nouță de terminal `klastos>` alături de aplicațiile active! |
 | **`Alt+Q`** | **Închide fereastra activă:** Închide curat aplicația curentă *(poți apăsa și `q` în `klast` sau `:q` în `KlastEdit`)*. |
+| **`Alt+Shift+Q`** | **Oprire Sigură:** Salvează datele pe cardul SD și afișează ecranul lui Mochi de deconectare sigură (echivalent cu `shutdown`). |
 | **Bara de Stare de Sus** | Arată spațiul de lucru (`1:klast`), modul de afișare (`[]= TILING` sau `[M] MONOCLE`), lista ferestrelor deschise (`*` = activă), iar în dreapta procesorul, memoria (`Heap`) și ceasul! |
 | **Bara de comenzi `KlastEdit`** | În `KlastEdit`, apasă **`Tab`** (în modul `-- NORMAL --`) pentru a urca în bara **`[ Save | Reload | Exec | Close ]`**, alege cu săgețile `Stânga` / `Dreapta` și confirmă cu **`Enter`**! |
 

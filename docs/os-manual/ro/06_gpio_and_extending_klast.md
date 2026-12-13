@@ -47,6 +47,16 @@ end
 ```
 La fiecare apel `gpio_write` sau `sleep_ms`, mașina virtuală `KlastScriptVm` trece în starea `WaitingForHost` sau `Sleeping` și cedează cooperativ procesorul planificatorului KlastOS — fără bucle blocante!
 
+### Drivere integrate pentru electronică (PWM Servo, Sunet, Senzori și OLED `I2C1`)
+
+Pe lângă citirile și scrierile digitale de bază, `GpioActor` implementează cinci protocoale hardware tipizate (`GpioCmd` în `crates/kernel/src/actor.rs`) utilizate în cele 11 proiecte practice din Volumul II — oferind automat valori simulate și jurnale de consolă atunci când rulează în QEMU:
+
+- **`GpioCmd::SetServoAngle` (PWM Servo `50 Hz` pe `BCM 12, 18`):** Generează impulsuri hardware `PWM0` (`1000..=2000 µs` la perioada de `20 ms`) pentru poziționarea servomotoarelor `SG90` între `0°..=180°` (`servo_angle(pin, unghi)`).
+- **`GpioCmd::StartTone` / `StopTone` (Sunet Piezo Cooperativ pe `BCM 12, 13, 18, 19`):** Produce unde dreptunghiulare `50..=8000 Hz` pe `PWM0`/`PWM1` (`tone(pin, hz, ms)` / `no_tone(pin)`), cedând procesorul între bătăile planificatorului și oprind automat sunetul la primirea `SystemCmd::PrepareShutdown`.
+- **`GpioCmd::ReadDht` (Senzori `DHT11` / `DHT22` pe un singur fir):** Decodează cu protecție la *timeout* trenul de impulsuri la nivel de microsecundă (uzual pe `BCM 4`) și verifică suma de control pe 8 biți (`dht_read(pin, "DHT11")`).
+- **`GpioCmd::ReadUltrasonic` (Sonar ultrasonic `HC-SR04`):** Emite un impuls `TRIG` de `10 µs` și măsoară durata ecoului pe `echo_pin` (`durata_us / 58`, domeniul `2..=400 cm` prin `ultrasonic_cm(trig, echo)`).
+- **`GpioCmd::OledInit` / `OledClear` / `OledText` / `OledRect` / `OledLine` / `OledShow` (Ecran OLED `128×64` `SSD1306` pe `I2C1`):** Menține o pânză monocromă de `1.024` octeți în RAM și transmite cadrele prin controlerul hardware Broadcom `BSC1` (`I2C1` pe `BCM 2` SDA / `BCM 3` SCL, adresa `0x3C`).
+
 ---
 
 ## 6.2 Ghid pentru dezvoltatori: Scrierea și înregistrarea unui `Actor` propriu în Rust
@@ -139,6 +149,10 @@ impl Actor for HeartbeatActor {
                         );
                     }
                 }
+            }
+            // Opțional: oprește curat ieșirile la comanda `shutdown` / `poweroff`
+            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+                self.enabled = false;
             }
             _ => {}
         }

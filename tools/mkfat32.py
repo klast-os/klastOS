@@ -55,15 +55,34 @@ Architecture highlights:
   * Filesystem      : Pure `#![no_std]` FAT32 (`embedded-sdmmc` + VFAT LFN)
   * Firmware Loader : Non-blocking chunked `StorageCmd::ReadBlob` (`/firmware/`)
 
-Try these shell commands:
+Try these shell commands (or press Enter/Space/Esc on first boot to dismiss the Welcome Guide):
+  welcome                    (or 'guide' — re-open the Quick-Start Cheat-Sheet window anytime)
   ls /os-manual
   klast /os-manual/index.md
-  ls /manual
-  klast /manual/01_story_and_basics.md
-  klast /manual/02_logic_functions_lists.md
-  klast /manual/03_math_and_geometry.md
+  ls /manual/en
+  klast /manual/en/01_story_and_basics.md
+  klast /manual/en/02_logic_functions_lists.md
+  klast /manual/en/03_math_and_geometry.md
+  klast /manual/en/04_electronics_and_gpio.md
+  klast /manual/ro/04_electronics_and_gpio.md
   ls /examples/en
   run /examples/en/hello.ks
+  run /examples/en/morse_sos.ks
+  run /examples/en/traffic_light.ks
+  run /examples/en/button_game.ks
+  run /examples/en/led_bar.ks
+  run /examples/en/servo_gate.ks
+  run /examples/en/weather_station.ks
+  run /examples/en/music_box.ks
+  run /examples/en/ultrasonic_radar.ks
+  run /examples/en/room_alarm.ks
+  run /examples/en/smart_lamp.ks
+  run /examples/en/pocket_oled.ks
+  games
+  snake
+  tetris
+  pong
+  batty
   run /examples/en/greet.ks
   run /examples/en/guess_number.ks
   run /examples/en/riddles.ks
@@ -73,6 +92,17 @@ Try these shell commands:
   run /examples/en/canvas.ks
   ls /examples/ro
   run /examples/ro/salut.ks
+  run /examples/ro/sos_morse.ks
+  run /examples/ro/semafor.ks
+  run /examples/ro/joc_buton.ks
+  run /examples/ro/bara_led.ks
+  run /examples/ro/bariera_servo.ks
+  run /examples/ro/statie_meteo.ks
+  run /examples/ro/cutiuta_muzicala.ks
+  run /examples/ro/radar_ultrasonic.ks
+  run /examples/ro/alarma_camera.ks
+  run /examples/ro/lampa_automata.ks
+  run /examples/ro/consola_oled.ks
   run /examples/ro/bun_venit.ks
   run /examples/ro/ghiceste_numarul.ks
   run /examples/ro/ghicitori.ks
@@ -86,6 +116,7 @@ Try these shell commands:
   klast
   ps
   top
+  shutdown                   (or Alt+Shift+Q — flush FAT32 SD card & park CPU before unplugging!)
 """
 
 BOOKMARKS_MD = """\
@@ -106,9 +137,11 @@ Welcome to `KlastBrowserActor` — a pure `#![no_std]` distraction-free HTML & M
 - [Part 1 (EN): Stories, Pioneers, KlastWM, Files & Basics](/manual/en/01_story_and_basics.md)
 - [Part 2 (EN): Decisions, Loops, Functions & Lists](/manual/en/02_logic_functions_lists.md)
 - [Part 3 (EN): Visual Math, Plane Geometry & Dice Lab](/manual/en/03_math_and_geometry.md)
+- [Part 4 (EN): Electronics, Breadboards, Sensors, Radar & OLED](/manual/en/04_electronics_and_gpio.md)
 - [Partea 1 (RO): Povești, Pionieri, KlastWM, Fișiere și Baze](/manual/ro/01_story_and_basics.md)
 - [Partea a 2-a (RO): Decizii, Bucle, Funcții și Liste](/manual/ro/02_logic_functions_lists.md)
 - [Partea a 3-a (RO): Matematică Vizuală, Geometrie și Zaruri](/manual/ro/03_math_and_geometry.md)
+- [Partea a 4-a (RO): Electronică, Breadboard-uri, Senzori, Radar și OLED](/manual/ro/04_electronics_and_gpio.md)
 
 ## Saved Endpoints
 
@@ -127,6 +160,14 @@ b                   : Back in navigation history
 s                   : Export current page as Markdown to /bookmarks/
 q                   : Close KlastBrowser window
 ```
+"""
+
+HIGHSCORES_TXT = """\
+# KlastOS Arcade Persistent High Scores
+snake=0
+tetris=0
+pong=0
+batty=0
 """
 
 FIRMWARE_README_TXT = """\
@@ -520,6 +561,7 @@ def build_fat32_image(output_path: Path, firmware_dir: Path | None = None) -> No
     seed_files = [
         ("welcome.txt", WELCOME_TXT.encode("utf-8")),
         ("bookmarks.md", BOOKMARKS_MD.encode("utf-8")),
+        ("highscores.txt", HIGHSCORES_TXT.encode("utf-8")),
     ]
     for long_name, raw_bytes in seed_files:
         short_11 = derive_short_11(long_name, root_used_sfn)

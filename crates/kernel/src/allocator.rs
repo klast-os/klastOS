@@ -397,7 +397,7 @@ unsafe impl GlobalAlloc for GlobalHeap {
 }
 
 /// System-wide kernel heap instance.
-#[cfg_attr(feature = "global-allocator", global_allocator)]
+#[cfg_attr(all(feature = "global-allocator", target_os = "none"), global_allocator)]
 pub static KERNEL_HEAP: GlobalHeap = GlobalHeap::new();
 
 /// Initializes the global KlastOS kernel heap over `[heap_start, heap_start + heap_size)`.

@@ -10,7 +10,9 @@ use alloc::vec::Vec;
 use core::fmt;
 
 use klastos_gfx::Rect;
-use klastos_hal::{GpioPinSnapshot, PinLevel, PinMode};
+use klastos_hal::{
+    DhtModel, DhtReading, GpioPinSnapshot, PinLevel, PinMode, UltrasonicReading,
+};
 
 use crate::allocator::HeapStats;
 
@@ -217,6 +219,20 @@ pub enum WmAction {
     ListWindows,
     /// Displays the native full-screen Mochi `256x256` boot splash overlay briefly.
     ShowBootSplash,
+    /// Opens or re-opens the centered interactive **Welcome & Quick-Start Guide** modal in `CompositorActor`.
+    ShowWelcomeGuide,
+    /// Spawns a new secondary `ShellActor` terminal window (`Alt + Enter`).
+    SpawnTerminal,
+    /// Initiates the orderly system-wide shutdown sequence (`shutdown`, `poweroff`, `Alt+Shift+Q`).
+    InitiateShutdown,
+}
+
+/// System-wide lifecycle control command coordinated across KlastOS actors.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SystemCmd {
+    /// Instructs running application, editor, arcade, and script actors to stop cleanly
+    /// and flush any pending state prior to [`StorageCmd::FlushAndSync`] and power-off.
+    PrepareShutdown,
 }
 
 /// Error returned when an actor attempts to enqueue a message to another actor.
@@ -481,6 +497,9 @@ pub enum StorageCmd {
         /// Target hardware driver actor receiving [`StorageEvent::BlobChunk`] messages.
         reply_to: ActorId,
     },
+    /// Synchronously closes any open streaming handles and flushes all pending FAT32 / SD
+    /// controller buffers to non-volatile microSD flash prior to power-off.
+    FlushAndSync,
 }
 
 /// Typed filesystem response returned asynchronously by `StorageActor`.
@@ -527,6 +546,11 @@ pub enum StorageEvent {
         /// Human-readable confirmation summary.
         message: String,
     },
+    /// Successful completion of [`StorageCmd::FlushAndSync`] prior to system shutdown.
+    Flushed {
+        /// Human-readable sync confirmation summary.
+        message: String,
+    },
     /// Filesystem or SD/EMMC hardware error.
     Error {
         /// Human-readable diagnostic error message.
@@ -535,7 +559,7 @@ pub enum StorageEvent {
 }
 
 /// Typed GPIO operation dispatched to `GpioActor`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GpioCmd {
     /// Configures user-allowed `pin` as [`PinMode::Input`] or [`PinMode::Output`].
     SetMode {
@@ -556,6 +580,83 @@ pub enum GpioCmd {
         /// Broadcom (BCM) GPIO number (`0..=53`).
         pin: u8,
     },
+    /// Drives a 50 Hz (`20 ms` period) RC servo PWM pulse on hardware PWM0 `pin` (`BCM 12` or `BCM 18`),
+    /// clamping `degrees` safely to `0..=180` (`1.0 ms`..`2.0 ms`).
+    SetServoAngle {
+        /// Broadcom (BCM) GPIO number (`12` or `18`).
+        pin: u8,
+        /// Target servo horn angle in degrees (`0..=180`).
+        degrees: u8,
+    },
+    /// Generates a 50% duty-cycle square-wave audio tone (`freq_hz` clamped to `50..=8000 Hz`)
+    /// on hardware PWM0 (`BCM 12, 18`) or PWM1 (`BCM 13, 19`) for `duration_ms` milliseconds,
+    /// yielding cooperatively to the scheduler during playback and silencing the pin afterward.
+    StartTone {
+        /// Broadcom (BCM) GPIO number (`12`, `13`, `18`, or `19`).
+        pin: u8,
+        /// Desired square-wave frequency in Hertz (`50..=8000`, or `0` for silence).
+        freq_hz: u16,
+        /// Playback duration in milliseconds.
+        duration_ms: u32,
+    },
+    /// Immediately stops any active PWM audio tone on `pin` and drives the pin `LOW`.
+    StopTone {
+        /// Broadcom (BCM) GPIO number (`12`, `13`, `18`, or `19`).
+        pin: u8,
+    },
+    /// Performs a timeout-guarded single-wire `DHT11` / `DHT22` sensor readout on user-allowed `pin`.
+    ReadDht {
+        /// Broadcom (BCM) GPIO number (`0..=53`, typically `BCM 4`).
+        pin: u8,
+        /// Sensor family ([`DhtModel::Dht11`] or [`DhtModel::Dht22`]).
+        model: DhtModel,
+    },
+    /// Measures obstacle distance in centimeters (`duration_us / 58`) via an `HC-SR04` ultrasonic sensor.
+    ReadUltrasonic {
+        /// `TRIG` output BCM GPIO number.
+        trig_pin: u8,
+        /// `ECHO` input BCM GPIO number (via `3.3V` voltage divider on 5V modules).
+        echo_pin: u8,
+    },
+    /// Initializes the `128×64` **SSD1306** OLED display (`0x3C`) over hardware `I2C1` (`BCM 2/3`).
+    OledInit,
+    /// Clears the `128×64` off-screen SSD1306 OLED framebuffer.
+    OledClear,
+    /// Draws `8×8` bitmap text onto the off-screen SSD1306 OLED framebuffer at `(x, y)`.
+    OledText {
+        /// Horizontal pixel coordinate (`0..128`).
+        x: i32,
+        /// Vertical pixel coordinate (`0..64`).
+        y: i32,
+        /// UTF-8 string to render.
+        text: String,
+    },
+    /// Draws an outlined (`filled == false`) or solid (`filled == true`) rectangle onto the OLED buffer.
+    OledRect {
+        /// Top-left X coordinate.
+        x: i32,
+        /// Top-left Y coordinate.
+        y: i32,
+        /// Width in pixels.
+        w: i32,
+        /// Height in pixels.
+        h: i32,
+        /// `true` for filled rectangle, `false` for 1-px border.
+        filled: bool,
+    },
+    /// Draws a 1-px Bresenham line segment onto the off-screen SSD1306 OLED buffer.
+    OledLine {
+        /// Start X coordinate.
+        x1: i32,
+        /// Start Y coordinate.
+        y1: i32,
+        /// End X coordinate.
+        x2: i32,
+        /// End Y coordinate.
+        y2: i32,
+    },
+    /// Flushes the `1024`-byte `128×64` OLED buffer to the physical SSD1306 over I2C1 (and logs an ASCII preview in QEMU).
+    OledShow,
     /// Enables or disables QEMU/console live GPIO transition trace logging.
     SetTrace {
         /// `true` to log pin mode/level changes to the console, `false` for silent operation.
@@ -574,6 +675,63 @@ pub enum GpioEvent {
         pin: u8,
         /// Sampled or driven [`PinLevel`] when applicable.
         level: Option<PinLevel>,
+        /// Human-readable confirmation summary.
+        message: String,
+    },
+    /// Successful 50 Hz servo PWM update on `BCM 12` or `BCM 18`.
+    ServoOk {
+        /// Target BCM GPIO number (`12` or `18`).
+        pin: u8,
+        /// Clamped servo angle (`0..=180`).
+        degrees: u8,
+        /// Driven pulse width in microseconds (`1000..=2000 µs`).
+        pulse_us: u16,
+        /// `true` when logged in QEMU mock mode.
+        simulated: bool,
+        /// Human-readable confirmation summary.
+        message: String,
+    },
+    /// Completed cooperative piezo buzzer tone playback or `no_tone` silence operation.
+    ToneOk {
+        /// Target BCM GPIO number (`12`, `13`, `18`, or `19`).
+        pin: u8,
+        /// Applied frequency in Hertz (`0` when silenced).
+        freq_hz: u16,
+        /// Elapsed tone duration in milliseconds.
+        duration_ms: u32,
+        /// `true` when logged in QEMU mock mode.
+        simulated: bool,
+        /// Human-readable confirmation summary.
+        message: String,
+    },
+    /// Completed single-wire `DHT11` / `DHT22` readout (`reading == None` when unplugged or checksum fails).
+    DhtSample {
+        /// Target BCM GPIO number.
+        pin: u8,
+        /// Sensor model queried.
+        model: DhtModel,
+        /// Validated `[temperature_c, humidity_pct]` sample, or `None` on timeout/checksum mismatch.
+        reading: Option<DhtReading>,
+        /// Human-readable status summary.
+        message: String,
+    },
+    /// Completed `HC-SR04` ultrasonic distance measurement (`reading == None` on timeout/out-of-range).
+    UltrasonicSample {
+        /// `TRIG` BCM GPIO number.
+        trig_pin: u8,
+        /// `ECHO` BCM GPIO number.
+        echo_pin: u8,
+        /// Measured distance in centimeters (`2..=400 cm`), or `None` on timeout.
+        reading: Option<UltrasonicReading>,
+        /// Human-readable status summary.
+        message: String,
+    },
+    /// Completed **SSD1306** `128×64` I2C OLED operation.
+    OledOk {
+        /// `true` when the OLED module responded on I2C1 (`0x3C`) or is active in QEMU mock mode.
+        connected: bool,
+        /// `true` when running in QEMU mock mode.
+        simulated: bool,
         /// Human-readable confirmation summary.
         message: String,
     },
@@ -1023,6 +1181,14 @@ pub enum Message {
         /// Optional diagnostic or completion message.
         summary: Option<String>,
     },
+
+    /// Urgent system-wide lifecycle broadcast (e.g., [`SystemCmd::PrepareShutdown`]).
+    SystemControl(SystemCmd),
+
+    /// Self-scheduled barrier pulse sent by `CompositorActor` after broadcasting
+    /// [`SystemCmd::PrepareShutdown`] so peers finish enqueueing any final writes before
+    /// [`StorageCmd::FlushAndSync`] runs.
+    ShutdownSyncBarrier,
 }
 
 #[inline]
@@ -1067,9 +1233,15 @@ impl Message {
             | Self::StoragePumpBlob
             | Self::FirmwareQueryStatus { .. }
             | Self::FirmwareReload { .. }
-            | Self::GpioRequest { .. }
             | Self::ScriptStep
-            | Self::ScriptReplReady { .. } => 0,
+            | Self::ScriptReplReady { .. }
+            | Self::SystemControl(_)
+            | Self::ShutdownSyncBarrier => 0,
+
+            Self::GpioRequest { cmd, .. } => match cmd {
+                GpioCmd::OledText { text, .. } => string_heap_bytes(text),
+                _ => 0,
+            },
 
             Self::ConsoleWrite(s) => string_heap_bytes(s),
 
@@ -1122,7 +1294,7 @@ impl Message {
             },
 
             Self::StorageRequest { cmd, .. } => match cmd {
-                StorageCmd::ReadBlob { .. } => 0,
+                StorageCmd::ReadBlob { .. } | StorageCmd::FlushAndSync => 0,
                 StorageCmd::ListDir { path }
                 | StorageCmd::ReadFile { path }
                 | StorageCmd::Delete { path }
@@ -1151,6 +1323,7 @@ impl Message {
                 StorageEvent::BlobChunk { data, .. } => vec_buf_bytes(data),
                 StorageEvent::BlobError { message, .. }
                 | StorageEvent::Ok { message }
+                | StorageEvent::Flushed { message }
                 | StorageEvent::Error { message } => string_heap_bytes(message),
             },
 
@@ -1168,9 +1341,13 @@ impl Message {
             }
 
             Self::GpioResponse(ev) => match ev {
-                GpioEvent::Ok { message, .. } | GpioEvent::Error { message, .. } => {
-                    string_heap_bytes(message)
-                }
+                GpioEvent::Ok { message, .. }
+                | GpioEvent::ServoOk { message, .. }
+                | GpioEvent::ToneOk { message, .. }
+                | GpioEvent::DhtSample { message, .. }
+                | GpioEvent::UltrasonicSample { message, .. }
+                | GpioEvent::OledOk { message, .. }
+                | GpioEvent::Error { message, .. } => string_heap_bytes(message),
                 GpioEvent::StatusReport { pins, .. } => vec_buf_bytes(pins),
             },
 
@@ -1215,7 +1392,7 @@ impl Message {
     pub(crate) const fn is_urgent_control(&self) -> bool {
         matches!(
             self,
-            Self::ScriptInterrupt { .. } | Self::TerminateActor { .. }
+            Self::ScriptInterrupt { .. } | Self::TerminateActor { .. } | Self::SystemControl(_)
         )
     }
 }
@@ -1245,6 +1422,7 @@ pub struct Context<'a> {
     pub(crate) staged_spawns: &'a mut Vec<(Box<dyn Actor>, bool)>,
     pub(crate) request_stats: bool,
     pub(crate) exit_self: bool,
+    pub(crate) request_halt: bool,
 }
 
 impl<'a> Context<'a> {
@@ -1270,6 +1448,7 @@ impl<'a> Context<'a> {
             staged_spawns,
             request_stats: false,
             exit_self: false,
+            request_halt: false,
         }
     }
 
@@ -1307,6 +1486,11 @@ impl<'a> Context<'a> {
     /// Monotonic uptime in microseconds at the start of this turn.
     pub const fn now_micros(&self) -> u64 {
         self.ticks_to_micros(self.now_ticks)
+    }
+
+    /// Returns a read-only view of all currently registered actor directory entries.
+    pub const fn directory_entries(&self) -> &'a [DirectoryEntry] {
+        self.directory
     }
 
     /// Resolves a live actor's [`ActorId`] by symbolic service name (e.g. `"compositor"`).
@@ -1349,7 +1533,7 @@ impl<'a> Context<'a> {
             .iter()
             .filter(|(dest, _)| *dest == target)
             .count();
-        if already_staged >= entry.available_slots {
+        if !msg.is_urgent_control() && already_staged >= entry.available_slots {
             return Err(SendError::InboxFull(target));
         }
         self.staged_sends.push((target, msg));
@@ -1373,6 +1557,12 @@ impl<'a> Context<'a> {
     /// to this actor's inbox at the end of the current turn.
     pub fn request_kernel_stats(&mut self) {
         self.request_stats = true;
+    }
+
+    /// Requests that the scheduler enter a permanent halted state after completing the current
+    /// turn and draining any final staged UART console output (used after safe SD card sync).
+    pub fn request_system_halt(&mut self) {
+        self.request_halt = true;
     }
 
     /// Queues UTF-8 console output to be drained asynchronously by the kernel's UART console sink.

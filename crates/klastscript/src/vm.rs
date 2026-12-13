@@ -173,6 +173,124 @@ pub enum HostRequest {
         /// Call-site source location.
         span: Span,
     },
+    /// `servo_angle(pin, degrees)` — drives 50 Hz servo PWM (`0..=180°` -> `1000..=2000 µs`) on `BCM 12` or `BCM 18`.
+    ServoAngle {
+        /// BCM GPIO pin number (`12` or `18`).
+        pin: u8,
+        /// Clamped target horn angle (`0..=180`).
+        degrees: u8,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `dht_read(pin, model)` — reads `[temperature_celsius, humidity_percent]` from a `DHT11`/`DHT22` sensor (or `null`).
+    DhtRead {
+        /// BCM GPIO pin number (`0..=53`, typically `4`).
+        pin: u8,
+        /// `true` for `DHT22` / `AM2302`, `false` for `DHT11`.
+        is_dht22: bool,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `tone(pin, freq_hz, duration_ms)` — plays a square-wave audio tone (`50..=8000 Hz`) on hardware PWM (`BCM 12, 13, 18, 19`),
+    /// yielding cooperatively to the scheduler during playback and silencing the pin afterward.
+    Tone {
+        /// BCM GPIO pin number (`12`, `13`, `18`, or `19`).
+        pin: u8,
+        /// Clamped square-wave frequency in Hertz (`50..=8000`, or `0` for silence).
+        freq_hz: u16,
+        /// Playback duration in milliseconds.
+        duration_ms: u32,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `no_tone(pin)` — immediately silences any active PWM tone on `pin`.
+    NoTone {
+        /// BCM GPIO pin number (`12`, `13`, `18`, or `19`).
+        pin: u8,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `ultrasonic_cm(trig_pin, echo_pin)` — measures `HC-SR04` echo distance in centimeters (`2..=400`), or `null` on timeout.
+    UltrasonicCm {
+        /// `TRIG` output BCM GPIO pin number.
+        trig_pin: u8,
+        /// `ECHO` input BCM GPIO pin number.
+        echo_pin: u8,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_init()` — initializes the 0.96" `128×64` **SSD1306** OLED over `I2C1` (`BCM 2/3`, `0x3C`).
+    OledInit {
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_clear()` — clears the off-screen `128×64` OLED buffer.
+    OledClear {
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_text(x, y, text)` — draws `8×8` bitmap text onto the `128×64` OLED buffer.
+    OledText {
+        /// Horizontal pixel coordinate (`0..128`).
+        x: i32,
+        /// Vertical pixel coordinate (`0..64`).
+        y: i32,
+        /// Text string to draw.
+        text: String,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_rect(x, y, w, h, filled)` — draws an outlined or filled rectangle on the `128×64` OLED buffer.
+    OledRect {
+        /// Top-left X coordinate.
+        x: i32,
+        /// Top-left Y coordinate.
+        y: i32,
+        /// Rectangle width in pixels.
+        w: i32,
+        /// Rectangle height in pixels.
+        h: i32,
+        /// `true` for solid fill, `false` for 1-px outline.
+        filled: bool,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_line(x1, y1, x2, y2)` — draws a 1-px line segment on the `128×64` OLED buffer.
+    OledLine {
+        /// Start X coordinate.
+        x1: i32,
+        /// Start Y coordinate.
+        y1: i32,
+        /// End X coordinate.
+        x2: i32,
+        /// End Y coordinate.
+        y2: i32,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `oled_show()` — flushes the `1024`-byte `128×64` buffer to the physical SSD1306 OLED (and logs an ASCII preview in QEMU).
+    OledShow {
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `file_read(path)` — reads UTF-8 text from `path` on the FAT32 SD card via `StorageActor` (or `null` if missing).
+    FileRead {
+        /// Canonical FAT32 path (e.g., `"/alarm_log.txt"`).
+        path: String,
+        /// Call-site source location.
+        span: Span,
+    },
+    /// `file_write(path, text)` / `file_append(path, text)` — writes or appends UTF-8 text on the FAT32 SD card.
+    FileWrite {
+        /// Canonical FAT32 path (e.g., `"/alarm_log.txt"`).
+        path: String,
+        /// UTF-8 text payload.
+        content: String,
+        /// `true` for `file_append`, `false` for `file_write` (create/truncate).
+        append: bool,
+        /// Call-site source location.
+        span: Span,
+    },
     /// `canvas_open(title)` — opens a graphical `CompositorActor` window for 2D drawing.
     CanvasOpen {
         /// Window title displayed in `KlastWM`.
@@ -199,6 +317,19 @@ impl HostRequest {
             | Self::GpioMode { span, .. }
             | Self::GpioWrite { span, .. }
             | Self::GpioRead { span, .. }
+            | Self::ServoAngle { span, .. }
+            | Self::DhtRead { span, .. }
+            | Self::Tone { span, .. }
+            | Self::NoTone { span, .. }
+            | Self::UltrasonicCm { span, .. }
+            | Self::OledInit { span }
+            | Self::OledClear { span }
+            | Self::OledText { span, .. }
+            | Self::OledRect { span, .. }
+            | Self::OledLine { span, .. }
+            | Self::OledShow { span }
+            | Self::FileRead { span, .. }
+            | Self::FileWrite { span, .. }
             | Self::CanvasOpen { span, .. }
             | Self::CanvasPresent { span } => *span,
         }
@@ -215,6 +346,19 @@ impl HostRequest {
             Self::GpioMode { .. }
             | Self::GpioWrite { .. }
             | Self::GpioRead { .. }
+            | Self::ServoAngle { .. }
+            | Self::DhtRead { .. }
+            | Self::Tone { .. }
+            | Self::NoTone { .. }
+            | Self::UltrasonicCm { .. }
+            | Self::OledInit { .. }
+            | Self::OledClear { .. }
+            | Self::OledText { .. }
+            | Self::OledRect { .. }
+            | Self::OledLine { .. }
+            | Self::OledShow { .. }
+            | Self::FileRead { .. }
+            | Self::FileWrite { .. }
             | Self::CanvasOpen { .. }
             | Self::CanvasPresent { .. } => ExecutionState::WaitingForHost,
         }
@@ -1926,6 +2070,232 @@ impl KlastScriptVm {
                 Self::check_arity("gpio_read", args.len(), 1, span)?;
                 let pin = Self::parse_pin(&args[0], span, "gpio_read")?;
                 Ok(Some(HostRequest::GpioRead { pin, span }))
+            }
+
+            "servo_angle" => {
+                Self::check_arity("servo_angle", args.len(), 2, span)?;
+                let pin = Self::parse_pin(&args[0], span, "servo_angle")?;
+                let raw_deg = args[1].as_int(span, "servo_angle degrees")?;
+                let degrees = raw_deg.clamp(0, 180) as u8;
+                Ok(Some(HostRequest::ServoAngle { pin, degrees, span }))
+            }
+
+            "dht_read" => {
+                if args.is_empty() || args.len() > 2 {
+                    return Err(ScriptError::runtime(
+                        span,
+                        format!(
+                            "dht_read(pin, model) expects 1 or 2 arguments, got {}",
+                            args.len()
+                        ),
+                    ));
+                }
+                let pin = Self::parse_pin(&args[0], span, "dht_read")?;
+                let is_dht22 = if args.len() == 1 {
+                    false
+                } else {
+                    match &args[1] {
+                        Value::Int(11) => false,
+                        Value::Int(22) => true,
+                        Value::Str(s) => match s.trim().to_ascii_uppercase().as_str() {
+                            "DHT11" | "11" => false,
+                            "DHT22" | "AM2302" | "22" => true,
+                            _ => {
+                                return Err(ScriptError::runtime(
+                                    span,
+                                    format!(
+                                        "dht_read expects model \"DHT11\" or \"DHT22\", got \"{s}\""
+                                    ),
+                                ));
+                            }
+                        },
+                        other => {
+                            return Err(ScriptError::runtime(
+                                span,
+                                format!(
+                                    "dht_read expects model \"DHT11\" or \"DHT22\", got {}",
+                                    other.type_name()
+                                ),
+                            ));
+                        }
+                    }
+                };
+                Ok(Some(HostRequest::DhtRead {
+                    pin,
+                    is_dht22,
+                    span,
+                }))
+            }
+
+            "tone" => {
+                Self::check_arity("tone", args.len(), 3, span)?;
+                let pin = Self::parse_pin(&args[0], span, "tone")?;
+                let raw_hz = args[1].as_int(span, "tone freq_hz")?;
+                let raw_ms = args[2].as_int(span, "tone duration_ms")?;
+                if raw_hz < 0 {
+                    return Err(ScriptError::runtime(
+                        span,
+                        format!("tone() frequency cannot be negative, got {raw_hz}"),
+                    ));
+                }
+                if raw_ms < 0 {
+                    return Err(ScriptError::runtime(
+                        span,
+                        format!("tone() duration_ms cannot be negative, got {raw_ms}"),
+                    ));
+                }
+                let freq_hz = if raw_hz == 0 {
+                    0
+                } else {
+                    raw_hz.clamp(50, 8_000) as u16
+                };
+                let duration_ms = raw_ms.min(60_000) as u32;
+                Ok(Some(HostRequest::Tone {
+                    pin,
+                    freq_hz,
+                    duration_ms,
+                    span,
+                }))
+            }
+
+            "no_tone" => {
+                Self::check_arity("no_tone", args.len(), 1, span)?;
+                let pin = Self::parse_pin(&args[0], span, "no_tone")?;
+                Ok(Some(HostRequest::NoTone { pin, span }))
+            }
+
+            "ultrasonic_cm" => {
+                Self::check_arity("ultrasonic_cm", args.len(), 2, span)?;
+                let trig_pin = Self::parse_pin(&args[0], span, "ultrasonic_cm trig_pin")?;
+                let echo_pin = Self::parse_pin(&args[1], span, "ultrasonic_cm echo_pin")?;
+                Ok(Some(HostRequest::UltrasonicCm {
+                    trig_pin,
+                    echo_pin,
+                    span,
+                }))
+            }
+
+            "oled_init" => {
+                Self::check_arity("oled_init", args.len(), 0, span)?;
+                Ok(Some(HostRequest::OledInit { span }))
+            }
+
+            "oled_clear" => {
+                Self::check_arity("oled_clear", args.len(), 0, span)?;
+                Ok(Some(HostRequest::OledClear { span }))
+            }
+
+            "oled_text" => {
+                Self::check_arity("oled_text", args.len(), 3, span)?;
+                let x = args[0].as_int(span, "oled_text x")? as i32;
+                let y = args[1].as_int(span, "oled_text y")? as i32;
+                let text = args[2].to_display_string();
+                Ok(Some(HostRequest::OledText { x, y, text, span }))
+            }
+
+            "oled_rect" => {
+                if args.len() != 4 && args.len() != 5 {
+                    return Err(ScriptError::runtime(
+                        span,
+                        format!(
+                            "oled_rect(x, y, w, h, filled) expects 4 or 5 arguments, got {}",
+                            args.len()
+                        ),
+                    ));
+                }
+                let x = args[0].as_int(span, "oled_rect x")? as i32;
+                let y = args[1].as_int(span, "oled_rect y")? as i32;
+                let w = args[2].as_int(span, "oled_rect w")? as i32;
+                let h = args[3].as_int(span, "oled_rect h")? as i32;
+                let filled = if args.len() == 4 {
+                    false
+                } else {
+                    match &args[4] {
+                        Value::Bool(b) => *b,
+                        Value::Int(0) => false,
+                        Value::Int(_) => true,
+                        other => {
+                            return Err(ScriptError::runtime(
+                                span,
+                                format!(
+                                    "oled_rect filled argument expects Bool (true/false) or 0/1, got {}",
+                                    other.type_name()
+                                ),
+                            ));
+                        }
+                    }
+                };
+                Ok(Some(HostRequest::OledRect {
+                    x,
+                    y,
+                    w,
+                    h,
+                    filled,
+                    span,
+                }))
+            }
+
+            "oled_line" => {
+                Self::check_arity("oled_line", args.len(), 4, span)?;
+                let x1 = args[0].as_int(span, "oled_line x1")? as i32;
+                let y1 = args[1].as_int(span, "oled_line y1")? as i32;
+                let x2 = args[2].as_int(span, "oled_line x2")? as i32;
+                let y2 = args[3].as_int(span, "oled_line y2")? as i32;
+                Ok(Some(HostRequest::OledLine {
+                    x1,
+                    y1,
+                    x2,
+                    y2,
+                    span,
+                }))
+            }
+
+            "oled_show" => {
+                Self::check_arity("oled_show", args.len(), 0, span)?;
+                Ok(Some(HostRequest::OledShow { span }))
+            }
+
+            "file_read" => {
+                Self::check_arity("file_read", args.len(), 1, span)?;
+                let raw = args[0].to_display_string();
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err(ScriptError::runtime(
+                        span,
+                        "file_read(path) path cannot be empty",
+                    ));
+                }
+                let path = if trimmed.starts_with('/') {
+                    String::from(trimmed)
+                } else {
+                    format!("/{trimmed}")
+                };
+                Ok(Some(HostRequest::FileRead { path, span }))
+            }
+
+            "file_write" | "file_append" => {
+                Self::check_arity(name, args.len(), 2, span)?;
+                let raw = args[0].to_display_string();
+                let trimmed = raw.trim();
+                if trimmed.is_empty() {
+                    return Err(ScriptError::runtime(
+                        span,
+                        format!("{name}(path, text) path cannot be empty"),
+                    ));
+                }
+                let path = if trimmed.starts_with('/') {
+                    String::from(trimmed)
+                } else {
+                    format!("/{trimmed}")
+                };
+                let content = args[1].to_display_string();
+                let append = name == "file_append";
+                Ok(Some(HostRequest::FileWrite {
+                    path,
+                    content,
+                    append,
+                    span,
+                }))
             }
 
             "canvas_open" => {

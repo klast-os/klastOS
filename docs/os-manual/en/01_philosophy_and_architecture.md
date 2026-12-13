@@ -36,7 +36,7 @@ The KlastOS workspace (`Cargo.toml`, Rust Edition `2024`, `GPL-3.0-only`) is org
                     +-------------------+-------------------+
                     |           crates/services             |
                     |  shell, compositor, storage, net,     |
-                    |  browser, editor, script, gpio, fw    |
+                    |  browser, editor, arcade, script, gpio|
                     |        #![forbid(unsafe_code)]        |
                     +-----+-------------+-------------+-----+
                           |             |             |
@@ -67,9 +67,9 @@ The KlastOS workspace (`Cargo.toml`, Rust Edition `2024`, `GPL-3.0-only`) is org
 | **`UartDevice`** | Non-blocking serial byte I/O (`init`, `try_read_byte`, `try_write_byte`, `flush`, `UartWriter`). | `Pl011Uart<BASE>` (`UART0`) & `MiniUart<BASE>` (`UART1`) |
 | **`ClockSource`** | Monotonic 64-bit counter (`frequency_hz`, `now_ticks`, `now_micros`, `spin_delay_micros`). | `SystemTimer<BASE>` (`1 MHz` rollover-safe 64-bit `CHI:CLO`) |
 | **`FramebufferDevice`** | Linear/page-flipped scanout (`init`, `info`, `buffer_mut`, `pixels_u32_mut`, `present`). | `Bcm283xFramebuffer<BASE>` (`1024×768×32bpp`, `virtual_height=1536`) |
-| **`BlockDevice`** | 512-byte LBA sector storage (`init`, `block_size`, `block_count`, `read_blocks`, `write_blocks`). | `Bcm283xEmmc<BASE>` (Arasan SDHCI/EMMC, SDSC & SDHC/SDXC) |
+| **`BlockDevice`** | 512-byte LBA sector storage (`init`, `block_size`, `block_count`, `read_blocks`, `write_blocks`, `sync`). | `Bcm283xEmmc<BASE>` (Arasan SDHCI/EMMC, SDSC & SDHC/SDXC) |
 | **`RngSource`** | Hardware entropy (`RngCore + CryptoRng`: `init`, `try_next_u32`, `fill_entropy`). | `Bcm283xRng<BASE>` (HRNG + 20-round ChaCha20 CSPRNG) |
-| **`GpioDevice`** | Digital pin direction & level (`set_mode`, `write`, `read` with `PinMode`, `PinLevel`). | `Bcm283xGpio<BASE>` (`GPFSELn`/`GPSETn`/`GPCLRn`/`GPLEVn`) |
+| **`GpioDevice`** | Digital pin I/O, 50 Hz servo/audio PWM & I2C1 (`set_mode`, `write`, `read`, `Bcm283xI2c1`). | `Bcm283xGpio<BASE>` (`GPFSELn`/`GPSETn`/`GPCLRn`/`GPLEVn`) |
 | **`NetDevice`** | L2 Ethernet frame TX/RX (`init`, `mac_address`, `mtu`, `link_state`, `transmit`, `receive`). | `SlipNetDevice<MiniUart>` (RFC 1055 SLIP + virtual L2 gateway) |
 
 Notice an intentional architectural omission: **there is no global `InterruptController` callback soup in `klastos-hal`.** Hardware IRQs remain masked at the CPU level (`cpsid if` on ARMv6; `msr daifset, #0xf` on AArch64), while the cooperative scheduler polls non-blocking hardware FIFOs at sub-millisecond cadence. Eliminating asynchronous ISR preemption removes an entire class of bare-metal concurrency bugs while achieving crisp 40 FPS compositing and responsive 115,200-baud UART/SLIP throughput.
@@ -97,7 +97,7 @@ At boot, `kmain` spawns **seven core system actors** (`ActorId(0)` through `Acto
              +-------------------------------------------------------+
              |          CompositorActor ("compositor", #5)           |
              |  KlastWM Tiling/Monocle + VideoCore IV Double Buffer  |
-             |  Global Chords: Ctrl+T (Layout), Ctrl+N (Cycle Focus) |
+             |  Alt+Enter/Tab/M/Q, Ctrl+T/N, Welcome & Safe Shutdown |
              +----+----------------------+----------------------+----+
                   | Focused SerialRx     | SubmitDrawList       | Focused SerialRx
                   v                      | / CreateWindow       v
@@ -105,7 +105,7 @@ At boot, `kmain` spawns **seven core system actors** (`ActorId(0)` through `Acto
      | ShellActor ("shell",#6)|----------+         | Dynamic GUI / App Actors    |
      | CLI, Pager, TUI Host   |                    | - KlastEditActor ("edit")   |
      +--+----+----+----+---+--+                    | - KlastBrowserActor("klast")|
-        |    |    |    |   |                       | - DemoMonitorActor          |
+        |    |    |    |   |                       | - ArcadeActor ("arcade")    |
         |    |    |    |   +---- spawns ---------->| - ScriptActor ("script")    |
         |    |    |    |                           +------+---------------+------+
         |    |    |    |                                  |               |
@@ -132,5 +132,5 @@ At boot, `kmain` spawns **seven core system actors** (`ActorId(0)` through `Acto
 
 1. **Bounded Mailboxes (`DEFAULT_INBOX_CAPACITY = 256`):** No runaway producer can exhaust the 16 MiB kernel heap by flooding a slow consumer; `ctx.send(target, msg)` returns `Err(SendError::InboxFull(target))` when full.
 2. **In-Place `Tick` Coalescing:** If an actor has not yet consumed a queued `Message::Tick` at the tail of its mailbox when the next 25 ms timer elapses, the scheduler updates `now_ticks` in place rather than queuing stale ticks.
-3. **Urgent Control Preemption (`is_urgent_control()`):** `Message::TerminateActor` (`kill <id>`) and `Message::ScriptInterrupt` (`Ctrl+C`) bypass normal FIFO queuing and push directly to the **front** of the target actor's inbox, guaranteeing immediate responsiveness even under heavy load. If the inbox is already full, the urgent message evicts the oldest queued message (`pop_back` + `push_front`), so control signals are never dropped — at the cost of losing one stale data message.
+3. **Urgent Control Preemption (`is_urgent_control()`):** `Message::TerminateActor` (`kill <id>`), `Message::ScriptInterrupt` (`Ctrl+C`), and `Message::SystemControl(SystemCmd::PrepareShutdown)` (`shutdown`) bypass normal FIFO queuing and push directly to the **front** of the target actor's inbox, guaranteeing immediate responsiveness even under heavy load. If the inbox is already full, the urgent message evicts the oldest queued message (`pop_back` + `push_front`), so control signals are never dropped — at the cost of losing one stale data message.
 4. **Boot-Time Dependency Sequencing (`ActorLifecycleState`):** Hardware actors requiring external binary assets—such as `WifiBootstrapActor` (`"wifi-fw"`)—boot in `ActorLifecycleState::WaitingForFirmware` (`FW_WT`), stream `/firmware/brcmfmac4343*.{bin,txt}` asynchronously from `StorageActor` in `2,048`-byte bursts without blocking UART or `CompositorActor`, verify IEEE 802.3 CRC-32 checksums, and transition cleanly to `ActorLifecycleState::Ready` (`READY`).

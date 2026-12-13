@@ -414,6 +414,21 @@ impl Actor for DemoMonitorActor {
             | Message::FirmwareReload { .. }
             | Message::FirmwareStatusResponse(_) => {}
 
+            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+                if let Some(win_id) = self.window_id.take()
+                    && let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME)
+                {
+                    let _ = ctx.send(
+                        comp_id,
+                        Message::WmCommand {
+                            reply_to: None,
+                            action: klastos_kernel::WmAction::CloseWindow(win_id),
+                        },
+                    );
+                }
+                ctx.exit_self();
+            }
+
             Message::TerminateActor { reply_to, reason } => {
                 if let Some(win_id) = self.window_id.take()
                     && let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME)

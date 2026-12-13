@@ -522,4 +522,14 @@ impl<const PERIPHERAL_BASE: usize> BlockDevice for Bcm283xEmmc<PERIPHERAL_BASE> 
         peripheral_barrier();
         Ok(())
     }
+
+    fn sync(&mut self) -> Result<(), HalError> {
+        if !self.initialized {
+            return Ok(());
+        }
+        peripheral_barrier();
+        self.wait_mask_clear(EMMC_STATUS, SR_CMD_INHIBIT | SR_DAT_INHIBIT)?;
+        peripheral_barrier();
+        Ok(())
+    }
 }

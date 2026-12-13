@@ -176,6 +176,26 @@ pub mod cpu {
         core::hint::spin_loop();
     }
 
+    /// Cleanly flushes barriers, masks interrupts, and parks the Cortex-A53 core in a
+    /// low-power `wfi`/`wfe` halt loop after an orderly OS `shutdown` / `poweroff`.
+    #[inline(always)]
+    pub fn park_for_poweroff() -> ! {
+        dsb();
+        #[cfg(target_arch = "aarch64")]
+        // SAFETY: Masking DAIF and entering `wfi`/`wfe` parks the core in low-power standby
+        // on both physical BCM2837 silicon and QEMU AArch64 emulation.
+        unsafe {
+            core::arch::asm!("msr daifset, #0xf", options(nomem, nostack));
+            loop {
+                core::arch::asm!("wfi", "wfe", options(nomem, nostack));
+            }
+        }
+        #[cfg(not(target_arch = "aarch64"))]
+        loop {
+            core::hint::spin_loop();
+        }
+    }
+
     /// Masks interrupts and halts the processor core indefinitely in low-power wait (`wfe`).
     #[inline(always)]
     pub fn halt_forever() -> ! {

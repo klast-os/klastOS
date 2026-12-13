@@ -23,7 +23,9 @@ pub mod uart;
 pub use clock::ClockSource;
 pub use error::{HalError, WouldBlock};
 pub use framebuffer::{Color, FramebufferDevice, FramebufferInfo, PixelFormat};
-pub use gpio::{GpioDevice, GpioPinSnapshot, PinLevel, PinMode};
+pub use gpio::{
+    DhtModel, DhtReading, GpioDevice, GpioPinSnapshot, PinLevel, PinMode, UltrasonicReading,
+};
 pub use net::{LinkState, MacAddress, NetDevice};
 pub use rand_core::{CryptoRng, RngCore};
 pub use rng::RngSource;

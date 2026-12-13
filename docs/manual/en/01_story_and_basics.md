@@ -110,6 +110,7 @@ Imagine a busy kitchen: if one chef tries to chop vegetables, bake bread, answer
 * **`CompositorActor` (`KlastWM`)** — the artist who neatly tiles windows side by side on your screen.
 * **`ShellActor`** — your command desk (`klastos>`), listening to your keyboard.
 * **`GpioActor`** — the safety guardian of the Raspberry Pi's metal pins.
+* **`ArcadeActor`** — the game master behind the built-in retro arcade games (`games`).
 * **`ScriptActor`** — the energetic runner launched whenever *you* run a **KlastScript** program!
 
 > [!IMPORTANT]
@@ -124,7 +125,9 @@ Imagine a busy kitchen: if one chef tries to chop vegetables, bake bread, answer
 
 *KlastOS tiling the Shell terminal, KlastEdit code editor, and documentation side by side*
 
-Once KlastOS finishes booting, you will see the **Terminal** window with a prompt that looks like this:
+The very first time your microSD card boots, **Mochi** greets you with a centered **Welcome & Quick-Start Guide** window showing your keyboard shortcuts, starter commands, and safe power-off instructions at a glance. Press **`Enter`**, **`Space`**, or **`Esc`** to close the card—KlastOS saves a tiny `/.welcomed` marker on the SD card so future boots jump straight to work, and you can summon the card back anytime by typing **`welcome`** (or **`guide`**)!
+
+Once you are in the **Terminal** window, you will see a prompt that looks like this:
 
 `klastos> `
 
@@ -132,12 +135,19 @@ That prompt is KlastOS saying: *"I'm listening! What would you like me to do?"* 
 
 | Command | What it does |
 | :--- | :--- |
+| `welcome` *(or `guide`)* | Re-opens Mochi's **Welcome & Quick-Start Guide** cheat-sheet window anytime. |
 | `help` | Lists all built-in KlastOS terminal commands. |
 | `klastfetch` | Displays Mochi's badge alongside your Raspberry Pi's memory, uptime, and CPU info! |
 | `ls` | Lists the files in your current folder (`ls /examples/en` shows the pre-installed English demo scripts!). |
 | `edit hello.ks` | Opens `hello.ks` inside **`KlastEdit`**, your built-in code editor. |
 | `run hello.ks` | Runs your KlastScript program! |
 | `repl` | Opens an instant live KlastScript playground (`ks> `). Type `exit` to leave. |
+| `games` | Lists the built-in arcade games (`snake`, `tetris`, `pong`, `batty`) and saved high scores! |
+| `shutdown` | Safely saves all SD card data and tells you when it is safe to unplug your Raspberry Pi. |
+
+> [!IMPORTANT]
+> **🛟 Safety Net — Always Run `shutdown` Before Unplugging Power!**
+> Your Raspberry Pi does not have a laptop battery inside, so yanking out the power cord while `StorageActor` is still writing to the microSD card is like snatching a notebook away mid-sentence! Whenever you finish coding for the day, type **`shutdown`** (or press **`Alt+Shift+Q`**) and wait one second for Mochi's confirmation screen: ***"SD card synced. It is now safe to unplug your Raspberry Pi."*** Then you can unplug the USB cable or switch off your power bank with 100% peace of mind!
 
 ---
 
@@ -224,8 +234,9 @@ In `KlastWM`, the window currently listening to your keyboard has a **bright glo
 | :--- | :--- |
 | **`Alt+Tab`** | **Switch Focus:** Jumps the glowing focus border from one open window tile to the next *(Tip: `Ctrl+N` also switches focus over serial connections!)*. |
 | **`Alt+M`** | **Toggle Monocle Mode:** Zooms your active window to **full screen** (`[M] MONOCLE`), and presses **`Alt+M`** again to snap back to side-by-side tiles (`[]= TILING`) *(Tip: `Ctrl+T` works over serial too!)*. |
-| **`Alt+Enter`** | **Open / Focus Terminal:** Opens or jumps straight to a `klastos>` terminal prompt so you can run a command anytime. |
+| **`Alt+Enter`** | **Open a New Terminal:** Opens a brand-new tiled `klastos>` terminal window right next to your active apps! |
 | **`Alt+Q`** | **Close Active Window:** Cleanly closes the focused app window *(you can also press `q` in `klast` or `:q` in `KlastEdit`)*. |
+| **`Alt+Shift+Q`** | **Safe Power-Off:** Saves all open SD card data and displays Mochi's safe-to-unplug screen (same as typing `shutdown`). |
 | **Top Status Bar** | Shows your workspace (`1:klast`), current layout (`[]= TILING` or `[M] MONOCLE`), numbered window tabs (`*` = focused), plus live CPU, memory (`Heap`), and uptime on the right! |
 | **`KlastEdit` Command Bar** | Inside `KlastEdit`, press **`Tab`** (in `-- NORMAL --` mode) to highlight the top **`[ Save | Reload | Exec | Close ]`** bar, choose an action with `Left` / `Right` arrows, and press **`Enter`**! |
 

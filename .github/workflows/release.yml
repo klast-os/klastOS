@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Builds the print-ready 5x8 PDF manuals (EN/RO, both volumes + covers) and
+# Builds the print-ready 6x9 PDF manuals (EN/RO, both volumes + covers) and
 # publishes them as assets of a GitHub Release whenever a `v*` tag is pushed.
 # The dist/ folder is git-ignored; PDFs live only in releases.
 

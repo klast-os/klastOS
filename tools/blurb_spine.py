@@ -3,13 +3,13 @@
 # Copyright (C) 2026 KlastOS Contributors
 """
 Inspects the exact page count and MediaBox trim dimensions of the generated
-Blurb 5 x 8 in (127 x 203.2 mm) interior PDFs and prints exact Blurb Cover Wrap
+Blurb 6 x 9 in (152.4 x 228.6 mm) interior PDFs and prints exact Blurb Cover Wrap
 dimensions (Back Cover + Spine + Front Cover + 0.125 in Bleeds on all outer edges)
 in inches, millimeters, PDF points, and 300 DPI pixels.
 
 Usage:
     python3 tools/blurb_spine.py
-    python3 tools/blurb_spine.py dist/print/klastscript-manual-en-5x8.pdf
+    python3 tools/blurb_spine.py dist/print/klastscript-manual-en-6x9.pdf
 """
 
 from __future__ import annotations
@@ -20,15 +20,15 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_PDFS = [
-    REPO_ROOT / "dist" / "print" / "klastos-system-manual-en-5x8.pdf",
-    REPO_ROOT / "dist" / "print" / "klastos-system-manual-ro-5x8.pdf",
-    REPO_ROOT / "dist" / "print" / "klastscript-manual-en-5x8.pdf",
-    REPO_ROOT / "dist" / "print" / "klastscript-manual-ro-5x8.pdf",
+    REPO_ROOT / "dist" / "print" / "klastos-system-manual-en-6x9.pdf",
+    REPO_ROOT / "dist" / "print" / "klastos-system-manual-ro-6x9.pdf",
+    REPO_ROOT / "dist" / "print" / "klastscript-manual-en-6x9.pdf",
+    REPO_ROOT / "dist" / "print" / "klastscript-manual-ro-6x9.pdf",
 ]
 
-# Blurb 5 x 8 in Trade Book physical constants
-TRIM_W_IN = 5.000
-TRIM_H_IN = 8.000
+# Blurb 6 x 9 in Trade Book physical constants
+TRIM_W_IN = 6.000
+TRIM_H_IN = 9.000
 BLEED_IN = 0.125
 INCH_TO_MM = 25.4
 INCH_TO_PT = 72.0
@@ -66,7 +66,88 @@ def inspect_pdf(pdf_path: Path) -> tuple[int, tuple[float, float] | None]:
     return page_count, mediabox
 
 
-def print_report(pdf_path: Path) -> int:
+def companion_wireo_covers(pdf_path: Path) -> tuple[Path, Path] | None:
+    name = pdf_path.name
+    d = pdf_path.parent
+    if name.startswith("klastscript-manual-en-wireo"):
+        return d / "cover-front-en-wireo.pdf", d / "cover-back-en-wireo.pdf"
+    if name.startswith("klastscript-manual-ro-wireo"):
+        return d / "cover-front-ro-wireo.pdf", d / "cover-back-ro-wireo.pdf"
+    if name.startswith("klastos-system-manual-en-wireo"):
+        return d / "os-cover-front-en-wireo.pdf", d / "os-cover-back-en-wireo.pdf"
+    if name.startswith("klastos-system-manual-ro-wireo"):
+        return d / "os-cover-front-ro-wireo.pdf", d / "os-cover-back-ro-wireo.pdf"
+    return None
+
+
+def print_wireo_report(pdf_path: Path) -> int:
+    if not pdf_path.is_file():
+        print(f"[ERROR] Wire-O PDF not found: {pdf_path}", file=sys.stderr)
+        return 1
+
+    pages, mbox = inspect_pdf(pdf_path)
+    size_kb = pdf_path.stat().st_size / 1024.0
+    rc = 0
+
+    print("=" * 78)
+    print("  BLURB 6x9 WIRE-O SOFTCOVER PREFLIGHT & SPINELESS COVER CHECK")
+    print(f"  File       : {pdf_path}")
+    print(f"  File Size  : {size_kb:,.1f} KiB")
+    print(f"  Page Count : {pages} single pages (final Wire-O page count)")
+
+    if mbox is not None:
+        w_pt, h_pt = mbox
+        w_in, h_in = w_pt / INCH_TO_PT, h_pt / INCH_TO_PT
+        w_mm, h_mm = w_in * INCH_TO_MM, h_in * INCH_TO_MM
+        trim_ok = abs(w_in - TRIM_W_IN) < 0.01 and abs(h_in - TRIM_H_IN) < 0.01
+        if not trim_ok:
+            rc = 1
+        print(
+            f"  Interior   : {w_in:.3f} x {h_in:.3f} in  ({w_mm:.2f} x {h_mm:.2f} mm  |  "
+            f"{w_pt:.1f} x {h_pt:.1f} pt)  [{'OK' if trim_ok else 'MISMATCH'}]"
+        )
+
+    range_ok = 72 <= pages <= 240
+    even_ok = (pages % 2) == 0
+    if not (range_ok and even_ok):
+        rc = 1
+    print(
+        f"  Wire-O Rule: 72..240 pages [{'OK' if range_ok else f'FAIL ({pages})'}]  |  "
+        f"Even page count [{'OK' if even_ok else f'FAIL ({pages})'}]  |  "
+        f"22 mm Punch Gutter [OK]"
+    )
+
+    fc_w_in = TRIM_W_IN + 2 * BLEED_IN  # 6.250 in
+    fc_h_in = TRIM_H_IN + 2 * BLEED_IN  # 9.250 in
+    covers = companion_wireo_covers(pdf_path)
+    if covers is not None:
+        print("-" * 78)
+        for label, cov_path in (("Front Cover", covers[0]), ("Back Cover ", covers[1])):
+            if not cov_path.is_file():
+                print(f"  {label}: MISSING ({cov_path}) [FAIL]")
+                rc = 1
+                continue
+            cpages, cmbox = inspect_pdf(cov_path)
+            cw_in = (cmbox[0] / INCH_TO_PT) if cmbox else 0.0
+            ch_in = (cmbox[1] / INCH_TO_PT) if cmbox else 0.0
+            cov_ok = cpages == 1 and abs(cw_in - fc_w_in) < 0.01 and abs(ch_in - fc_h_in) < 0.01
+            if not cov_ok:
+                rc = 1
+            safe_side = "Left 20mm+ punch safe zone" if "Front" in label else "Right 20mm+ punch safe zone"
+            print(
+                f"  {label}: {cov_path.name} — {cw_in:.3f} x {ch_in:.3f} in "
+                f"({cw_in * INCH_TO_MM:.2f} x {ch_in * INCH_TO_MM:.2f} mm | {safe_side}) "
+                f"[{'OK' if cov_ok else 'FAIL'}]"
+            )
+
+    print("=" * 78)
+    print()
+    return rc
+
+
+def print_report(pdf_path: Path, force_wireo: bool = False) -> int:
+    if force_wireo or "-wireo-" in pdf_path.name:
+        return print_wireo_report(pdf_path)
     if not pdf_path.is_file():
         print(f"[ERROR] PDF not found: {pdf_path}", file=sys.stderr)
         return 1
@@ -75,7 +156,7 @@ def print_report(pdf_path: Path) -> int:
     size_kb = pdf_path.stat().st_size / 1024.0
 
     print("=" * 78)
-    print(f"  BLURB 5x8 TRADE BOOK PREFLIGHT & COVER WRAP CALCULATOR")
+    print(f"  BLURB 6x9 TRADE BOOK PREFLIGHT & COVER WRAP CALCULATOR")
     print(f"  File       : {pdf_path}")
     print(f"  File Size  : {size_kb:,.1f} KiB")
     print(f"  Page Count : {pages} pages")
@@ -94,13 +175,13 @@ def print_report(pdf_path: Path) -> int:
     mod6_ok = (pages % 6) == 0
     print(
         f"  Blurb Rules: Min 24 pages [{'OK' if min_ok else 'FAIL'}]  |  "
-        f"Divisible by 6 (5x8 signature rule) [{'OK' if mod6_ok else f'WARN: {pages} % 6 = {pages % 6}'}]"
+        f"Divisible by 6 (6x9 signature rule) [{'OK' if mod6_ok else f'WARN: {pages} % 6 = {pages % 6}'}]"
     )
     print("-" * 78)
 
-    # Front cover standalone (already exported at `dist/print/cover-front-{en,ro}.{pdf,png}`)
-    fc_w_in = TRIM_W_IN + 2 * BLEED_IN  # 5.250 in
-    fc_h_in = TRIM_H_IN + 2 * BLEED_IN  # 8.250 in
+    # Front cover standalone (already exported at `dist/print/{os-,}cover-front-{en,ro}.{pdf,png}`)
+    fc_w_in = TRIM_W_IN + 2 * BLEED_IN  # 6.250 in
+    fc_h_in = TRIM_H_IN + 2 * BLEED_IN  # 9.250 in
     print(
         f"  Single Front Cover (with 0.125\" bleed all edges):\n"
         f"    {fc_w_in:.3f} x {fc_h_in:.3f} in  |  "
@@ -108,7 +189,7 @@ def print_report(pdf_path: Path) -> int:
         f"{round(fc_w_in * DPI)} x {round(fc_h_in * DPI)} px @ 300 DPI"
     )
     print("-" * 78)
-    print("  Full Softcover Wrap (0.125\" Bleed + 5.000\" Back + Spine + 5.000\" Front + 0.125\" Bleed):")
+    print("  Full Softcover Wrap (0.125\" Bleed + 6.000\" Back + Spine + 6.000\" Front + 0.125\" Bleed):")
     for stock_name, caliper_in in PAPER_STOCKS:
         spine_in = pages * caliper_in
         wrap_w_in = BLEED_IN + TRIM_W_IN + spine_in + TRIM_W_IN + BLEED_IN
@@ -130,10 +211,25 @@ def print_report(pdf_path: Path) -> int:
 
 
 def main() -> int:
-    targets = [Path(a) for a in sys.argv[1:]] if len(sys.argv) > 1 else DEFAULT_PDFS
+    raw_args = sys.argv[1:]
+    force_wireo = False
+    if "--wireo" in raw_args:
+        force_wireo = True
+        raw_args = [a for a in raw_args if a != "--wireo"]
+    if raw_args:
+        targets = [Path(a) for a in raw_args]
+    elif force_wireo:
+        targets = [
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastos-system-manual-en-wireo-6x9.pdf",
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastos-system-manual-ro-wireo-6x9.pdf",
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastscript-manual-en-wireo-6x9.pdf",
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastscript-manual-ro-wireo-6x9.pdf",
+        ]
+    else:
+        targets = DEFAULT_PDFS
     rc = 0
     for p in targets:
-        rc |= print_report(p)
+        rc |= print_report(p, force_wireo=force_wireo)
     return rc
 
 

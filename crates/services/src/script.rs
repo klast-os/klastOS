@@ -10,12 +10,13 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec;
 
 use klastos_gfx::{GeoPrimitive, Rect};
-use klastos_hal::{PinLevel, PinMode};
+use klastos_hal::{DhtModel, PinLevel, PinMode};
 use klastos_kernel::{
     Actor, ActorId, Context, DrawList, GpioCmd, GpioEvent, Message, ScriptDialogRequest,
-    ScriptDialogResponse, WindowId, WmAction,
+    ScriptDialogResponse, StorageCmd, StorageEvent, SystemCmd, WindowId, WmAction,
 };
 use klastos_klastscript::{
     CanvasOp, DEFAULT_STEP_BUDGET, ExecutionState, HostRequest, KlastScriptVm, Program,
@@ -24,6 +25,7 @@ use klastos_klastscript::{
 
 use crate::compositor::COMPOSITOR_ACTOR_NAME;
 use crate::gpio::GPIO_ACTOR_NAME;
+use crate::storage::STORAGE_ACTOR_NAME;
 
 /// Symbolic actor directory name registered for `.ks` file execution actors.
 pub const SCRIPT_ACTOR_NAME: &str = "kscript";
@@ -35,13 +37,21 @@ const MAX_RETAINED_CANVAS_COMMANDS: usize = 1_024;
 const DEFAULT_CANVAS_BG: u32 = 0x0D1117;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GpioWaitKind {
+    Unit,
+    ReadLevel,
+    OledInit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WaitState {
     Idle,
     Running,
     Sleeping { deadline_us: u64 },
     WaitingInput { numeric: bool },
     WaitingDialog,
-    WaitingGpio { is_read: bool },
+    WaitingGpio(GpioWaitKind),
+    WaitingStorage { is_read: bool },
     WaitingCanvasOpen,
 }
 
@@ -56,6 +66,7 @@ pub struct ScriptActor {
     step_budget: usize,
     vm: KlastScriptVm,
     wait_state: WaitState,
+    active_tone_pin: Option<u8>,
     pending_input_prompt: String,
     step_queued: bool,
     canvas_window: Option<WindowId>,
@@ -86,6 +97,7 @@ impl ScriptActor {
             step_budget: DEFAULT_STEP_BUDGET,
             vm: KlastScriptVm::new(),
             wait_state: WaitState::Idle,
+            active_tone_pin: None,
             pending_input_prompt: String::new(),
             step_queued: false,
             canvas_window: None,
@@ -111,6 +123,7 @@ impl ScriptActor {
             step_budget: DEFAULT_STEP_BUDGET,
             vm: KlastScriptVm::new(),
             wait_state: WaitState::Idle,
+            active_tone_pin: None,
             pending_input_prompt: String::new(),
             step_queued: false,
             canvas_window: None,
@@ -360,6 +373,51 @@ impl ScriptActor {
         self.canvas_dirty = false;
     }
 
+    fn silence_active_tone(&mut self, ctx: &mut Context<'_>) {
+        if let Some(pin) = self.active_tone_pin.take()
+            && let Some(gpio_id) = ctx.lookup_actor(GPIO_ACTOR_NAME)
+        {
+            let _ = ctx.send(
+                gpio_id,
+                Message::GpioRequest {
+                    reply_to: ctx.self_id(),
+                    cmd: GpioCmd::StopTone { pin },
+                },
+            );
+        }
+    }
+
+    fn send_gpio_request(
+        &mut self,
+        cmd: GpioCmd,
+        kind: GpioWaitKind,
+        ctx: &mut Context<'_>,
+    ) {
+        let Some(gpio_id) = ctx.lookup_actor(GPIO_ACTOR_NAME) else {
+            let err = self
+                .vm
+                .fail_host_call("'gpio' service actor is not running");
+            self.report_error(&err, ctx);
+            return;
+        };
+        if ctx
+            .send(
+                gpio_id,
+                Message::GpioRequest {
+                    reply_to: ctx.self_id(),
+                    cmd,
+                },
+            )
+            .is_ok()
+        {
+            self.wait_state = WaitState::WaitingGpio(kind);
+        } else {
+            self.active_tone_pin = None;
+            let err = self.vm.fail_host_call("failed to contact GpioActor");
+            self.report_error(&err, ctx);
+        }
+    }
+
     fn schedule_next_step(&mut self, ctx: &mut Context<'_>) {
         if !self.step_queued {
             if ctx.send(ctx.self_id(), Message::ScriptStep).is_ok() {
@@ -530,83 +588,189 @@ impl ScriptActor {
             }
 
             HostRequest::GpioMode { pin, is_output, .. } => {
-                let Some(gpio_id) = ctx.lookup_actor(GPIO_ACTOR_NAME) else {
-                    let err = self
-                        .vm
-                        .fail_host_call("'gpio' service actor is not running");
-                    self.report_error(&err, ctx);
-                    return;
-                };
                 let mode = if is_output {
                     PinMode::Output
                 } else {
                     PinMode::Input
                 };
-                if ctx
-                    .send(
-                        gpio_id,
-                        Message::GpioRequest {
-                            reply_to: ctx.self_id(),
-                            cmd: GpioCmd::SetMode { pin, mode },
-                        },
-                    )
-                    .is_ok()
-                {
-                    self.wait_state = WaitState::WaitingGpio { is_read: false };
-                } else {
-                    let err = self.vm.fail_host_call("failed to contact GpioActor");
-                    self.report_error(&err, ctx);
-                }
+                self.send_gpio_request(GpioCmd::SetMode { pin, mode }, GpioWaitKind::Unit, ctx);
             }
 
             HostRequest::GpioWrite { pin, high, .. } => {
-                let Some(gpio_id) = ctx.lookup_actor(GPIO_ACTOR_NAME) else {
-                    let err = self
-                        .vm
-                        .fail_host_call("'gpio' service actor is not running");
-                    self.report_error(&err, ctx);
-                    return;
-                };
                 let level = if high { PinLevel::High } else { PinLevel::Low };
-                if ctx
-                    .send(
-                        gpio_id,
-                        Message::GpioRequest {
-                            reply_to: ctx.self_id(),
-                            cmd: GpioCmd::Write { pin, level },
-                        },
-                    )
-                    .is_ok()
-                {
-                    self.wait_state = WaitState::WaitingGpio { is_read: false };
-                } else {
-                    let err = self.vm.fail_host_call("failed to contact GpioActor");
-                    self.report_error(&err, ctx);
-                }
+                self.send_gpio_request(GpioCmd::Write { pin, level }, GpioWaitKind::Unit, ctx);
             }
 
             HostRequest::GpioRead { pin, .. } => {
-                let Some(gpio_id) = ctx.lookup_actor(GPIO_ACTOR_NAME) else {
-                    let err = self
-                        .vm
-                        .fail_host_call("'gpio' service actor is not running");
-                    self.report_error(&err, ctx);
+                self.send_gpio_request(GpioCmd::Read { pin }, GpioWaitKind::ReadLevel, ctx);
+            }
+
+            HostRequest::ServoAngle { pin, degrees, .. } => {
+                self.send_gpio_request(
+                    GpioCmd::SetServoAngle { pin, degrees },
+                    GpioWaitKind::Unit,
+                    ctx,
+                );
+            }
+
+            HostRequest::DhtRead { pin, is_dht22, .. } => {
+                let model = if is_dht22 {
+                    DhtModel::Dht22
+                } else {
+                    DhtModel::Dht11
+                };
+                self.send_gpio_request(
+                    GpioCmd::ReadDht { pin, model },
+                    GpioWaitKind::ReadLevel,
+                    ctx,
+                );
+            }
+
+            HostRequest::Tone {
+                pin,
+                freq_hz,
+                duration_ms,
+                ..
+            } => {
+                self.flush_canvas_if_dirty(ctx);
+                if freq_hz > 0 && duration_ms > 0 {
+                    self.active_tone_pin = Some(pin);
+                }
+                self.send_gpio_request(
+                    GpioCmd::StartTone {
+                        pin,
+                        freq_hz,
+                        duration_ms,
+                    },
+                    GpioWaitKind::Unit,
+                    ctx,
+                );
+            }
+
+            HostRequest::NoTone { pin, .. } => {
+                if self.active_tone_pin == Some(pin) {
+                    self.active_tone_pin = None;
+                }
+                self.send_gpio_request(GpioCmd::StopTone { pin }, GpioWaitKind::Unit, ctx);
+            }
+
+            HostRequest::UltrasonicCm {
+                trig_pin, echo_pin, ..
+            } => {
+                self.send_gpio_request(
+                    GpioCmd::ReadUltrasonic { trig_pin, echo_pin },
+                    GpioWaitKind::ReadLevel,
+                    ctx,
+                );
+            }
+
+            HostRequest::OledInit { .. } => {
+                self.send_gpio_request(GpioCmd::OledInit, GpioWaitKind::OledInit, ctx);
+            }
+
+            HostRequest::OledClear { .. } => {
+                self.send_gpio_request(GpioCmd::OledClear, GpioWaitKind::Unit, ctx);
+            }
+
+            HostRequest::OledText { x, y, text, .. } => {
+                self.send_gpio_request(
+                    GpioCmd::OledText { x, y, text },
+                    GpioWaitKind::Unit,
+                    ctx,
+                );
+            }
+
+            HostRequest::OledRect {
+                x,
+                y,
+                w,
+                h,
+                filled,
+                ..
+            } => {
+                self.send_gpio_request(
+                    GpioCmd::OledRect {
+                        x,
+                        y,
+                        w,
+                        h,
+                        filled,
+                    },
+                    GpioWaitKind::Unit,
+                    ctx,
+                );
+            }
+
+            HostRequest::OledLine {
+                x1, y1, x2, y2, ..
+            } => {
+                self.send_gpio_request(
+                    GpioCmd::OledLine { x1, y1, x2, y2 },
+                    GpioWaitKind::Unit,
+                    ctx,
+                );
+            }
+
+            HostRequest::OledShow { .. } => {
+                self.send_gpio_request(GpioCmd::OledShow, GpioWaitKind::Unit, ctx);
+            }
+
+            HostRequest::FileRead { path, .. } => {
+                let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) else {
+                    self.vm.resume_host_call(Value::Null);
+                    self.wait_state = WaitState::Running;
+                    self.schedule_next_step(ctx);
                     return;
                 };
                 if ctx
                     .send(
-                        gpio_id,
-                        Message::GpioRequest {
+                        storage_id,
+                        Message::StorageRequest {
                             reply_to: ctx.self_id(),
-                            cmd: GpioCmd::Read { pin },
+                            cmd: StorageCmd::ReadFile { path },
                         },
                     )
                     .is_ok()
                 {
-                    self.wait_state = WaitState::WaitingGpio { is_read: true };
+                    self.wait_state = WaitState::WaitingStorage { is_read: true };
                 } else {
-                    let err = self.vm.fail_host_call("failed to contact GpioActor");
-                    self.report_error(&err, ctx);
+                    self.vm.resume_host_call(Value::Null);
+                    self.wait_state = WaitState::Running;
+                    self.schedule_next_step(ctx);
+                }
+            }
+
+            HostRequest::FileWrite {
+                path,
+                content,
+                append,
+                ..
+            } => {
+                let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) else {
+                    self.vm.resume_host_call(Value::Bool(false));
+                    self.wait_state = WaitState::Running;
+                    self.schedule_next_step(ctx);
+                    return;
+                };
+                if ctx
+                    .send(
+                        storage_id,
+                        Message::StorageRequest {
+                            reply_to: ctx.self_id(),
+                            cmd: StorageCmd::WriteFile {
+                                path,
+                                data: content.into_bytes(),
+                                append,
+                            },
+                        },
+                    )
+                    .is_ok()
+                {
+                    self.wait_state = WaitState::WaitingStorage { is_read: false };
+                } else {
+                    self.vm.resume_host_call(Value::Bool(false));
+                    self.wait_state = WaitState::Running;
+                    self.schedule_next_step(ctx);
                 }
             }
 
@@ -800,10 +964,10 @@ impl Actor for ScriptActor {
             }
 
             Message::GpioResponse(ev) => {
-                if let WaitState::WaitingGpio { is_read } = self.wait_state {
+                if let WaitState::WaitingGpio(kind) = self.wait_state {
                     match ev {
                         GpioEvent::Ok { level, .. } => {
-                            let ret = if is_read {
+                            let ret = if kind == GpioWaitKind::ReadLevel {
                                 Value::Int(level.unwrap_or(PinLevel::Low).as_int())
                             } else {
                                 Value::Null
@@ -812,12 +976,76 @@ impl Actor for ScriptActor {
                             self.wait_state = WaitState::Running;
                             self.pump_vm(ctx);
                         }
+                        GpioEvent::ServoOk { degrees, .. } => {
+                            self.vm.resume_host_call(Value::Int(degrees as i64));
+                            self.wait_state = WaitState::Running;
+                            self.pump_vm(ctx);
+                        }
+                        GpioEvent::ToneOk { .. } => {
+                            self.active_tone_pin = None;
+                            self.vm.resume_host_call(Value::Null);
+                            self.wait_state = WaitState::Running;
+                            self.pump_vm(ctx);
+                        }
+                        GpioEvent::DhtSample { reading, .. } => {
+                            let ret = match reading {
+                                Some(r) => Value::List(vec![
+                                    Value::Int(r.temperature_c as i64),
+                                    Value::Int(r.humidity_pct as i64),
+                                ]),
+                                None => Value::Null,
+                            };
+                            self.vm.resume_host_call(ret);
+                            self.wait_state = WaitState::Running;
+                            self.pump_vm(ctx);
+                        }
+                        GpioEvent::UltrasonicSample { reading, .. } => {
+                            let ret = match reading {
+                                Some(r) => Value::Int(r.distance_cm as i64),
+                                None => Value::Null,
+                            };
+                            self.vm.resume_host_call(ret);
+                            self.wait_state = WaitState::Running;
+                            self.pump_vm(ctx);
+                        }
+                        GpioEvent::OledOk { connected, .. } => {
+                            let ret = if kind == GpioWaitKind::OledInit {
+                                Value::Bool(connected)
+                            } else {
+                                Value::Null
+                            };
+                            self.vm.resume_host_call(ret);
+                            self.wait_state = WaitState::Running;
+                            self.pump_vm(ctx);
+                        }
                         GpioEvent::Error { message, .. } => {
+                            self.active_tone_pin = None;
                             let err = self.vm.fail_host_call(message);
                             self.report_error(&err, ctx);
                         }
                         GpioEvent::StatusReport { .. } => {}
                     }
+                }
+            }
+
+            Message::StorageResponse(ev) => {
+                if let WaitState::WaitingStorage { is_read } = self.wait_state {
+                    let ret = if is_read {
+                        match ev {
+                            StorageEvent::FileData { data, .. } => {
+                                Value::Str(String::from_utf8_lossy(&data).into_owned())
+                            }
+                            _ => Value::Null,
+                        }
+                    } else {
+                        match ev {
+                            StorageEvent::Ok { .. } => Value::Bool(true),
+                            _ => Value::Bool(false),
+                        }
+                    };
+                    self.vm.resume_host_call(ret);
+                    self.wait_state = WaitState::Running;
+                    self.pump_vm(ctx);
                 }
             }
 
@@ -869,6 +1097,7 @@ impl Actor for ScriptActor {
             }
 
             Message::ScriptInterrupt { reason } => {
+                self.silence_active_tone(ctx);
                 self.vm.abort_current_execution();
                 self.wait_state = WaitState::Idle;
                 self.step_queued = false;
@@ -898,6 +1127,7 @@ impl Actor for ScriptActor {
             }
 
             Message::TerminateActor { reply_to, reason } => {
+                self.silence_active_tone(ctx);
                 self.vm.abort_current_execution();
                 self.wait_state = WaitState::Idle;
                 self.close_canvas_window(ctx);
@@ -924,6 +1154,14 @@ impl Actor for ScriptActor {
                         },
                     );
                 }
+                ctx.exit_self();
+            }
+
+            Message::SystemControl(SystemCmd::PrepareShutdown) => {
+                self.silence_active_tone(ctx);
+                self.vm.abort_current_execution();
+                self.wait_state = WaitState::Idle;
+                self.close_canvas_window(ctx);
                 ctx.exit_self();
             }
 

@@ -44,14 +44,14 @@
     currentTheme = theme === "acme" ? "acme" : "dark";
     if (currentTheme === "acme") {
       root.setAttribute("data-theme", "acme");
-      if (brandLogo) brandLogo.src = "assets/mochi_mark_light.png";
+      if (brandLogo) brandLogo.setAttribute("href", "assets/mochi_mark_light.png");
       if (heroBanner) {
         heroBanner.src = "assets/art/mochi_hero_banner_light.jpg";
         heroBanner.setAttribute("data-full", "assets/art/mochi_hero_banner_light.jpg");
       }
     } else {
       root.removeAttribute("data-theme");
-      if (brandLogo) brandLogo.src = "assets/mochi_mark_dark.png";
+      if (brandLogo) brandLogo.setAttribute("href", "assets/mochi_mark_dark.png");
       if (heroBanner) {
         heroBanner.src = "assets/art/mochi_hero_banner.jpg";
         heroBanner.setAttribute("data-full", "assets/art/mochi_hero_banner.jpg");
@@ -193,6 +193,7 @@
   var REPL_RESPONSES = {
     help: [
       "KlastOS v0.1.0 \"Mochi\" — Actor Shell Commands:",
+      "  welcome             Open Quick-Start Cheat-Sheet Guide (Alt+... & CLI)",
       "  klastfetch          Display 96x96 Mochi badge & live system telemetry",
       "  ps                  Inspect active actors, states, queues & heap share",
       "  fw status           Check CYW43430/43436 SDIO firmware streaming state",
@@ -200,8 +201,28 @@
       "  net status          Inspect smoltcp IPv4, DNS, TLS 1.3 & BCM283x TRNG",
       "  edit /welcome.txt   Open modal KlastEditActor with Plan 9 Acme tag bar",
       "  klast /bookmarks.md Open native KlastBrowserActor HTML/Markdown reader",
+      "  shutdown            Flush FAT32 SD card & park CPU for safe power-off",
       "  clear               Clear terminal output"
     ].join("\n"),
+    welcome: [
+      "╔════════════════════════════════════════════════════════════════════╗",
+      "║  (=^.^=)  Welcome to KlastOS v0.1.0 \"Mochi\"!  (Mascot: Mochi)      ║",
+      "╠─ Navigating KlastWM (Tiling Window Manager) ───────────────────────╣",
+      "║  Alt + Enter               Open a new terminal window              ║",
+      "║  Alt + Tab                 Switch focus to next window  (Ctrl+N)   ║",
+      "║  Alt + M                   Toggle full-screen Monocle   (Ctrl+T)   ║",
+      "║  Alt + Q                   Close the active window                 ║",
+      "╠─ Essential Terminal Commands ──────────────────────────────────────╣",
+      "║  ls / cat <file>           List files and read documents           ║",
+      "║  edit <file.ks>            Open the KlastEdit text editor          ║",
+      "║  run /examples/en/hello.ks Run a KlastScript program               ║",
+      "║  games / help              Built-in arcade games or CLI commands   ║",
+      "╠─ Safe Power-Off ───────────────────────────────────────────────────╣",
+      "║  shutdown (or Alt+Shift+Q) Flush SD card data & safe power-off     ║",
+      "╚════════════════════════════════════════════════════════════════════╝"
+    ].join("\n"),
+    shutdown:
+      "[shutdown] Stopping active actors and syncing FAT32 microSD card...\n[shutdown] SD card synced. It is now safe to unplug your Raspberry Pi.",
     klastfetch: [
       "   /\\___/\\     klast@klastos",
       "  /  o o  \\    ────────────────────────────────────────",
@@ -301,27 +322,15 @@
     });
   });
 
-  // 7. Re-render JavaScript-driven text whenever the visitor switches EN | RO.
-  // Mochi gives a tiny wink when the visitor switches EN | RO (the CSS only defines the
-  // animation under prefers-reduced-motion: no-preference, so this is a no-op otherwise).
-  var lastLang = i18n.getLang();
-  function winkMochi() {
-    if (!brandLogo) return;
-    brandLogo.classList.remove("mochi-wink");
-    void brandLogo.offsetWidth; // restart the animation if it is still running
-    brandLogo.classList.add("mochi-wink");
-  }
-  if (brandLogo) {
-    brandLogo.addEventListener("animationend", function () {
-      brandLogo.classList.remove("mochi-wink");
-    });
-  }
-
+  var l0 = i18n.getLang(), wt;
   i18n.onChange(function (lang) {
     renderThemeLabel();
     renderShot(activeShot);
     if (header) setMenuOpen(header.classList.contains("nav-open"));
-    if (lang !== lastLang) winkMochi();
-    lastLang = lang;
+    if (lang !== l0) {
+      root.classList.remove("mwk"); void root.offsetWidth; root.classList.add("mwk");
+      clearTimeout(wt); wt = setTimeout(function(){root.classList.remove("mwk");}, 610);
+    }
+    l0 = lang;
   });
 })();

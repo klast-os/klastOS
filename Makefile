@@ -94,7 +94,7 @@ VENDOR_FLAGS       := $(OFFLINE_FLAG)
 
 SLIP_PIPE          ?= /tmp/klastos_slip
 
-.PHONY: all build sd-img manual-pdf os-manual-pdf all-docs test-examples fetch-firmware fetch-firmware-synthetic \
+.PHONY: all build sd-img manual-pdf os-manual-pdf wireo-pdf all-docs test-examples test-services fetch-firmware fetch-firmware-synthetic \
         rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-net-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
         rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-net-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
         run run-net run-elf disasm check-nostd clean
@@ -115,6 +115,9 @@ manual-pdf:
 os-manual-pdf:
 	bash tools/build_manual_pdf.sh --os
 
+wireo-pdf:
+	bash tools/build_manual_pdf.sh --wireo
+
 all-docs:
 	bash tools/build_manual_pdf.sh --all
 	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
@@ -125,6 +128,10 @@ all-docs:
 test-examples:
 	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klastos-klastscript $(VENDOR_FLAGS) \
 		--target-dir $(CURDIR)/target/host-tests --test examples_parse
+
+test-services:
+	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klastos-services $(VENDOR_FLAGS) \
+		--target-dir $(CURDIR)/target/host-tests --test welcome_and_shutdown
 
 fetch-firmware:
 	python3 tools/fetch_firmware.py --dest-dir $(FIRMWARE_DIR) --sd-img $(SD_IMG)

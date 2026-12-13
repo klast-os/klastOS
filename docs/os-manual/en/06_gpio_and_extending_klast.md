@@ -47,6 +47,16 @@ end
 ```
 Whenever a `.ks` script calls `gpio_write` or `sleep_ms`, `KlastScriptVm` transitions to `ExecutionState::WaitingForHost` or `ExecutionState::Sleeping` and yields cooperatively to the KlastOS scheduler—zero busy-wait loops!
 
+### Integrated Physical-Computing Drivers (Servo PWM, Audio, Sensors & `I2C1` OLED)
+
+Beyond basic digital pin reads and writes, `GpioActor` implements five typed physical-computing protocols (`GpioCmd` in `crates/kernel/src/actor.rs`) used across Volume II's 11 electronics projects—automatically providing deterministic mock readings and console traces when running inside QEMU:
+
+- **`GpioCmd::SetServoAngle` (`50 Hz` Servo PWM on `BCM 12, 18`):** Drives hardware `PWM0` (`1000..=2000 µs` pulse widths inside a `20 ms` frame) to position `SG90` micro-servos across `0°..=180°` (`servo_angle(pin, deg)`).
+- **`GpioCmd::StartTone` / `StopTone` (Cooperative Piezo Audio on `BCM 12, 13, 18, 19`):** Generates `50..=8000 Hz` 50% duty-cycle square waves on `PWM0`/`PWM1` (`tone(pin, hz, ms)` / `no_tone(pin)`), yielding between scheduler ticks and automatically silencing active outputs on `SystemCmd::PrepareShutdown`.
+- **`GpioCmd::ReadDht` (`DHT11` / `DHT22` Single-Wire Sensor):** Executes a timeout-guarded microsecond handshake (typically on `BCM 4`) with 40-bit checksum validation (`dht_read(pin, "DHT11")`).
+- **`GpioCmd::ReadUltrasonic` (`HC-SR04` Sonar Distance Sensor):** Emits a `10 µs` trigger pulse on `trig_pin` and measures echo time-of-flight on `echo_pin` (`duration_us / 58`, `2..=400 cm` via `ultrasonic_cm(trig, echo)`).
+- **`GpioCmd::OledInit` / `OledClear` / `OledText` / `OledRect` / `OledLine` / `OledShow` (`128×64` `SSD1306` over `I2C1`):** Maintains a `1,024`-byte off-screen monochrome canvas and flushes 8-page frames over Broadcom `BSC1` (`I2C1` on `BCM 2` SDA / `BCM 3` SCL at `0x3C`).
+
 ---
 
 ## 6.2 Developer Guide: Writing & Registering a Custom `Actor` in Rust
@@ -140,6 +150,10 @@ impl Actor for HeartbeatActor {
                         );
                     }
                 }
+            }
+            // Optional: drive outputs low cleanly during orderly `shutdown` / `poweroff`
+            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+                self.enabled = false;
             }
             _ => {}
         }

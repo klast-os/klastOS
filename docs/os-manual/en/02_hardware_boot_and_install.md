@@ -48,6 +48,10 @@ Unlike desktop PCs that boot via UEFI/BIOS on the main CPU, Broadcom BCM283x Ras
       |                            while initializing EMMC, FAT32, RNG, SLIP, and GPIO
       v
  6. Actor Spawn & Event Loop  ---> Spawns Actors #0..#6, enters cooperative poll_io_and_step()
+      |
+      v
+ 7. First-Boot Welcome Check  ---> Probes /.welcomed via StorageActor; if absent, opens Mochi
+                                   Quick-Start Guide modal (Enter/Space/Esc writes /.welcomed)
 ```
 
 ### Key Low-Level Bring-Up Details
@@ -60,6 +64,9 @@ Unlike desktop PCs that boot via UEFI/BIOS on the main CPU, Broadcom BCM283x Ras
    - At compile time, `crates/gfx/build.rs` resamples `assets/klastos_logo.jpeg` using Lanczos3 filtering into `klastos_logo_256_midnight.rgb` (boot splash), `klastos_logo_256.alpha`, and `klastos_logo_96.alpha` (`klastfetch` badge). During boot, `present_boot_splash_step` renders Mochi centered over the Midnight Microkernel palette (`#0D1117` background, `#F0F6FC` foreground, `#38BDF8` progress bar) across 5 hardware-init milestones.
 3. **Deterministic Actor Spawn Order (`ActorId(0)..ActorId(6)`):**
    - `ActorId(0)` `TelemetryActor` (`"telemetry"`) -> `ActorId(1)` `StorageActor` (`"storage"`) -> `ActorId(2)` `WifiBootstrapActor` (`"wifi-fw"`) -> `ActorId(3)` `NetActor` (`"net"`) -> `ActorId(4)` `GpioActor` (`"gpio"`) -> `ActorId(5)` `CompositorActor` (`"compositor"`) -> `ActorId(6)` `ShellActor` (`"shell"`).
+4. **First-Boot Welcome Modal & Orderly Safe Power-Off (`/.welcomed` & `cpu::park_for_poweroff()`):**
+   - Upon bootstrap, `CompositorActor` sends `StorageCmd::ReadFile { path: "/.welcomed" }` to `StorageActor`. On a fresh SD card where `/.welcomed` does not yet exist, `CompositorActor` automatically presents a centered `584 × 370 px` **Welcome & Quick-Start Guide** modal featuring Mochi, `KlastWM` shortcuts, starter commands, and safe shutdown instructions. Dismissing the card with `Enter`, `Space`, or `Esc` writes `/.welcomed` via `StorageActor` so subsequent boots go straight to the terminal (users can re-open it anytime via `welcome` or `guide`).
+   - Running `shutdown` (or `poweroff`, `halt`, `Alt+Shift+Q`, or `Ctrl+Alt+Del`) triggers an orderly actor-coordinated halt: `CompositorActor` broadcasts `SystemCmd::PrepareShutdown` to stop running scripts, arcade games, editors, and PWM tones, waits for in-flight file operations via `ShutdownSyncBarrier`, sends `StorageCmd::FlushAndSync` (`BlockDevice::sync`) to `StorageActor`, renders the full-screen Mochi *"SD card synced. It is now safe to unplug your Raspberry Pi."* confirmation screen, and calls `Context::request_system_halt()` so the BSP parks the ARM core in a low-power `wfi`/`wfe` loop (`cpu::park_for_poweroff()`).
 
 ---
 
@@ -84,9 +91,9 @@ make fetch-firmware
 ```
 
 `make build` produces three artifacts in the repository root:
-- `kernel.img` (~833 KiB) — 32-bit ARMv6K hard-float binary for **Raspberry Pi Zero / Zero W**.
-- `kernel8.img` (~775 KiB) — 64-bit AArch64 binary for **Raspberry Pi Zero 2 W / Pi 3 B+**.
-- `sd.img` (64 MiB) — standard MBR + FAT32 image pre-populated with `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (English examples), `/examples/ro/*.ks` (Romanian examples), `/manual/*`, `/os-manual/*`, and `/firmware/*`.
+- `kernel.img` (~917 KiB) — 32-bit ARMv6K hard-float binary for **Raspberry Pi Zero / Zero W**.
+- `kernel8.img` (~848 KiB) — 64-bit AArch64 binary for **Raspberry Pi Zero 2 W / Pi 3 B+**.
+- `sd.img` (64 MiB) — standard MBR + FAT32 image pre-populated with `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (English examples), `/examples/ro/*.ks` (Romanian examples), `/manual/*`, `/os-manual/*`, and `/firmware/*` (left clean without `/.welcomed` so the First-Boot Welcome Guide appears automatically on initial boot).
 
 ### Flashing & Configuring a Physical Raspberry Pi microSD Card
 

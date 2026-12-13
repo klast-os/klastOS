@@ -67,6 +67,30 @@ run-elf-rpi-zero2:
 check-nostd:
     make check-nostd
 
+# Run host-side KlastScript (.ks) parser & manual sync tests
+test-examples:
+    make test-examples
+
+# Run host-side KlastOS service actor tests (First-Boot Welcome modal, WM chords & safe shutdown)
+test-services:
+    make test-services
+
+# Build Blurb 6x9 Paperback PDFs for Volume II (KlastScript & Electronics EN/RO)
+manual-pdf:
+    make manual-pdf
+
+# Build Blurb 6x9 Paperback PDFs for Volume I (KlastOS System Manual EN/RO)
+os-manual-pdf:
+    make os-manual-pdf
+
+# Build Blurb 6x9 Wire-O Lay-Flat Softcover PDFs & Front/Back Covers (dist/print/wireo/)
+wireo-pdf:
+    make wireo-pdf
+
+# Build all 6x9 Paperback manuals and regenerate 64 MiB FAT32 sd.img
+all-docs:
+    make all-docs
+
 # Disassemble ARMv6 kernel ELF to kernel-rpi-zero.disasm
 disasm-rpi-zero:
     make disasm-rpi-zero

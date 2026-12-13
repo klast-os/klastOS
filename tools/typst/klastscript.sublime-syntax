@@ -27,7 +27,7 @@ contexts:
     - match: '\b(let|func|return|if|then|elseif|else|while|do|for|in|end|and|or|not|break|continue)\b'
       scope: keyword.control.klastscript
 
-    - match: '\b(print|input|input_num|dialog_msg|dialog_ask|dialog_choice|str|int|len|type|push|append|range|rand_int|abs|math_abs|sqrt|math_sqrt|min|math_min|max|math_max|sleep_ms|canvas_create|canvas_mode|canvas_open|canvas_present|canvas_show|canvas_clear|canvas_rect|canvas_border|canvas_text|geo_axes|geo_point|geo_line|geo_triangle|geo_rect|geo_circle|geo_distance|geo_triangle_area|geo_rect_area|geo_rect_perim|gpio_mode|gpio_write|gpio_read)\b'
+    - match: '\b(print|input|input_num|dialog_msg|dialog_ask|dialog_choice|str|int|len|type|push|append|range|rand_int|abs|math_abs|sqrt|math_sqrt|min|math_min|max|math_max|sleep_ms|canvas_create|canvas_mode|canvas_open|canvas_present|canvas_show|canvas_clear|canvas_rect|canvas_border|canvas_text|geo_axes|geo_point|geo_line|geo_triangle|geo_rect|geo_circle|geo_distance|geo_triangle_area|geo_rect_area|geo_rect_perim|gpio_mode|gpio_write|gpio_read|servo_angle|dht_read|tone|no_tone|ultrasonic_cm|oled_init|oled_clear|oled_text|oled_rect|oled_line|oled_show|file_read|file_write|file_append)\b'
       scope: support.function.builtin.klastscript
 
     - match: '(==|!=|<=|>=|\.\.=|\.\.|[+\-*/%=<>])'

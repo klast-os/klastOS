@@ -5,6 +5,7 @@
 | Comandă și Sintaxă | Actor Destinatar | Descriere |
 | :--- | :--- | :--- |
 | `help` *(sau `?`)* | `shell` | Afișează lista tuturor comenzilor grupate pe categorii. |
+| `welcome` *(sau `guide`)* | `shell` + `compositor` | Afișează ghidul rapid în consolă și deschide fereastra grafică **Welcome Guide**. |
 | `echo [text...]` | `shell` | Afișează textul în fereastra terminalului și pe UART. |
 | `clear` *(sau `Ctrl+L`)* | `shell` | Curăță ecranul terminalului. |
 | `pwd` / `cd [dir]` | `shell` + `storage` | Afișează sau schimbă directorul curent (implicit `/`). |
@@ -16,8 +17,10 @@
 | `mv <sursă> <dest>` | `storage` | Mută sau redenumește un fișier pe volumul FAT32. |
 | `rm [-f] <fișier>` | `storage` | Șterge un fișier de pe volumul FAT32. |
 | `mkdir [-p] <dir>` | `storage` | Creează un subdirector nou pe volumul FAT32. |
-| `edit <fișier>` | lansează `edit` | Deschide editorul modal `KlastEdit` cu bara superioară Plan 9 Acme. |
+| `edit <fișier>` | lansează `klastedit` | Deschide editorul modal `KlastEdit` cu bara superioară Plan 9 Acme. |
 | `klast [url\|cale]` | lansează `klast` | Deschide `KlastBrowser` (`https://`, `http://` sau `.md`/`.html`; implicit `/bookmarks.md`). |
+| `games` *(sau `arcade`)* | `shell` + `storage` | Listează jocurile retro integrate și clasamentul persistent `/highscores.txt`. |
+| `snake` / `tetris` / `pong` / `batty` | lansează `arcade` | Deschide o fereastră de joc `ArcadeActor` (salvează recordurile în `/highscores.txt`). |
 | `run [--bg] <fișier.ks> [&]` | lansează `script` | Rulează un program KlastScript `.ks` (`--bg` / `&` în fundal). |
 | `repl` | lansează `script` | Sesiune interactivă KlastScript (`ks> ` / `..> `; `exit` pentru ieșire). |
 | `kill <actor_id>` | `Scheduler` | Trimite `TerminateActor` urgent unui actor non-sistem (`7`, `#7`, `actor#7`). |
@@ -31,8 +34,9 @@
 | `settime [unix_epoch]` | `net` | Afișează sau setează manual ceasul UTC `KlastEpochClock`. |
 | `ping [telemetry\|<gazdă>]` | `telemetry` / `net` | Măsoară latența IPC internă (`telemetry`) sau trimite ICMPv4 Echo (`<gazdă>`). |
 | `fetch <http(s)://url>` | `net` | Efectuează o cerere HTTP/1.1 GET (peste TLS 1.3 pentru `https://`). |
-| `wm [list\|layout\|focus\|close\|splash]` | `compositor` | Controlează ferestrele `KlastWM`, modul tiling/monocle, focusul sau ecranul Mochi. |
-| `splash` / `spawn demo` | `compositor` / `demo` | Afișează ecranul de boot Mochi / lansează fereastra `DemoMonitorActor`. |
+| `wm [list\|layout\|focus\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controlează ferestrele `KlastWM`, terminalele secundare, ghidul de bun-venit sau oprirea. |
+| `splash` / `spawn <demo\|snake\|...>` | `compositor` / `app` | Afișează ecranul de boot Mochi / lansează o fereastră `DemoMonitorActor` sau `ArcadeActor`. |
+| `shutdown` *(sau `poweroff`, `halt`)* | `compositor` + `storage` | Oprește actorii (`PrepareShutdown`), sincronizează cardul FAT32 (`FlushAndSync`), afișează ecranul de deconectare și parchează CPU-ul. |
 
 ---
 
@@ -40,8 +44,12 @@
 
 | Context | Tastă / Combinație | Funcție |
 | :--- | :--- | :--- |
-| **Global (`KlastWM`)** | `Ctrl+T` (`0x14`) | Comută între **Tiling Master-Stack** (`56:44`) și **Monocle** (`[M]`). |
-| **Global (`KlastWM`)** | `Ctrl+N` (`0x0E`) | Mută circular focusul tastaturii între ferestrele deschise. |
+| **Global (`KlastWM`)** | `Alt+Enter` (`ESC`+`CR`) | Deschide o fereastră nouă de terminal secundar `ShellActor` (`shell-2..N`). |
+| **Global (`KlastWM`)** | `Alt+Tab` sau `Ctrl+N` (`0x0E`) | Mută circular focusul tastaturii între ferestrele deschise. |
+| **Global (`KlastWM`)** | `Alt+M` sau `Ctrl+T` (`0x14`) | Comută între **Tiling Master-Stack** (`56:44`) și **Monocle** (`[M]`). |
+| **Global (`KlastWM`)** | `Alt+Q` (`ESC`+`q`) | Închide fereastra activă non-primară (`WindowId(1)` este protejată). |
+| **Global (`KlastWM`)** | `Alt+Shift+Q` sau `Ctrl+Alt+Del` | Inițiază oprirea sigură (`PrepareShutdown` $\rightarrow$ `FlushAndSync` $\rightarrow$ deconectare sigură). |
+| **Fereastra Welcome** | `Enter` / `Space` / `Esc` | Închide ghidul centrat **Welcome & Quick-Start** (scrie `/.welcomed` la prima pornire). |
 | **Shell / Script** | `Ctrl+C` (`0x03`) | Întrerupe scriptul `.ks` / dialogul TUI din prim-plan sau închide `top`. |
 | **Shell** | `Ctrl+U` / `Ctrl+L` | Șterge linia curentă (`Ctrl+U`) / curăță ecranul terminalului (`Ctrl+L`). |
 | **`KlastEdit` (Oricând)** | `Ctrl+S` / `Ctrl+R` | Salvează pe cardul FAT32 / Reîncarcă fișierul de pe cardul FAT32. |
@@ -72,6 +80,11 @@ framebuffer_depth=32
 ### Structura directorului `/firmware/` (Încărcat de `WifiBootstrapActor`)
 - `/firmware/brcmfmac43430-sdio.bin` și `/firmware/brcmfmac43430-sdio.txt` — Raspberry Pi Zero W (`CYW43430`).
 - `/firmware/brcmfmac43436-sdio.bin` și `/firmware/brcmfmac43436-sdio.txt` — Raspberry Pi Zero 2 W (`CYW43436`).
+
+### Fișiere-marcaj de sistem și date persistente (Rădăcina `FAT32`)
+- `/.welcomed` *(stocat pe FAT32 ca `WELCOMED.KDF` + intrare VFAT LFN)* — Creat automat la închiderea ghidului de la prima pornire (`rm /.welcomed` reactivează afișarea la boot).
+- `/highscores.txt` — Tabelul persistent al recordurilor salvat de `ArcadeActor` (`snake`, `tetris`, `pong`, `batty`).
+- `/alarm_log.txt` — Jurnalul detecțiilor PIR creat de proiectul de alarmă din Volumul II (`room_alarm.ks` / `alarma_camera.ks`).
 
 ### `/wifi.conf` și `/mail.conf` (Serviciile Wi-Fi și E-mail — Milestone 7)
 ```ini

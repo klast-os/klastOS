@@ -3,7 +3,7 @@
 # Copyright (C) 2026 KlastOS Contributors
 """
 Prepares 300 DPI monochrome/grayscale raster artwork and pure-vector SVG geometry
-diagrams under `dist/print/assets/` for the Blurb 5x8 in (127 x 203.2 mm) print
+diagrams under `dist/print/assets/` for the Blurb 6x9 in (152.4 x 228.6 mm) print
 editions of the KlastScript & Mochi manual.
 
 Uses macOS `/usr/bin/sips` for BMP decoding/resizing and a deterministic pure-Python
@@ -19,6 +19,8 @@ import subprocess
 import tempfile
 import zlib
 from pathlib import Path
+
+from generate_electronics_svgs import generate_electronics_svgs
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 OUT_ASSETS = REPO_ROOT / "dist" / "print" / "assets"
@@ -777,10 +779,11 @@ def main() -> None:
         mode_lbl = "ink-on-paper grayscale" if inv else "midnight grayscale"
         print(f"[assets] {dest.relative_to(REPO_ROOT)}: {uw}x{uh} ({mode_lbl}) @ 300 DPI")
 
-    # 4. Vector SVG geometry, file-tree, probability & OS architecture plates (infinite DPI)
+    # 4. Vector SVG geometry, file-tree, probability, electronics & OS architecture plates (infinite DPI)
     write_vector_geometry_svgs()
     write_os_manual_vector_svgs()
-    print("[assets] Generated 14 vector SVG geometry, file-tree, dice-probability & OS plates (EN & RO)")
+    generate_electronics_svgs()
+    print("[assets] Generated 36 vector SVG geometry, file-tree, dice, electronics & OS plates (EN & RO)")
 
 
 if __name__ == "__main__":

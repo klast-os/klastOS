@@ -21,13 +21,14 @@ use klastos_hal::{GpioPinSnapshot, PinLevel, PinMode};
 use klastos_kernel::{
     Actor, ActorId, ActorLifecycleState, ActorSummary, Context, DrawList, FirmwareStatusReport,
     GpioCmd, GpioEvent, HttpResponse, Message, NetStatusReport, ScriptDialogRequest,
-    ScriptDialogResponse, StorageCmd, StorageEntry, StorageEvent, TelemetryQuery, TelemetryReport,
-    WindowId, WmAction, WmLayoutMode, WmWindowInfo,
+    ScriptDialogResponse, StorageCmd, StorageEntry, StorageEvent, SystemCmd, TelemetryQuery,
+    TelemetryReport, WindowId, WmAction, WmLayoutMode, WmWindowInfo,
 };
 use klastos_klastscript::{ReplLineStatus, check_repl_completeness, parse_program};
 
+use crate::arcade::{ArcadeActor, ArcadeGameKind, HIGHSCORES_PATH, HighScoreTable};
 use crate::browser::{DEFAULT_START_TARGET, KlastBrowserActor, rewrite_url};
-use crate::compositor::COMPOSITOR_ACTOR_NAME;
+use crate::compositor::{COMPOSITOR_ACTOR_NAME, SAFE_POWEROFF_MESSAGE, format_welcome_guide_card};
 use crate::demo::DemoMonitorActor;
 use crate::editor::KlastEditActor;
 use crate::firmware::WIFI_FIRMWARE_ACTOR_NAME;
@@ -38,8 +39,11 @@ use crate::script::ScriptActor;
 use crate::storage::STORAGE_ACTOR_NAME;
 use crate::telemetry::TELEMETRY_ACTOR_NAME;
 
-/// Canonical directory name registered by [`ShellActor`].
+/// Canonical directory name registered by the primary [`ShellActor`].
 pub const SHELL_ACTOR_NAME: &str = "shell";
+
+/// Directory name registered by secondary terminal windows spawned via `Alt + Enter`.
+pub const SECONDARY_SHELL_ACTOR_NAME: &str = "shell-term";
 
 const PROMPT: &str = "klastos> ";
 const REPL_PROMPT: &str = "ks> ";
@@ -125,6 +129,7 @@ pub struct ShellActor {
     pending_cd: Option<String>,
     pending_cat_mode: CatMode,
     pending_klastfetch: bool,
+    pending_games_list: bool,
     pager_queue: VecDeque<String>,
     pager_total_lines: usize,
     pager_shown_lines: usize,
@@ -163,17 +168,29 @@ pub struct ShellActor {
     repl_busy: bool,
     repl_code_buf: String,
     active_dialog: Option<ActiveDialog>,
+    instance_num: u32,
+    pending_direct_shutdown: bool,
 }
 
 impl ShellActor {
-    /// Creates a new [`ShellActor`] displaying `platform_name` in its boot banner.
+    /// Creates the primary [`ShellActor`] displaying `platform_name` in its boot banner.
     pub fn new(platform_name: &'static str) -> Self {
+        Self::with_instance(platform_name, 1)
+    }
+
+    /// Creates a secondary interactive terminal [`ShellActor`] spawned on demand (`Alt + Enter`).
+    pub fn new_secondary(platform_name: &'static str, instance_num: u32) -> Self {
+        Self::with_instance(platform_name, instance_num.max(2))
+    }
+
+    fn with_instance(platform_name: &'static str, instance_num: u32) -> Self {
         Self {
             platform_name,
             cwd: String::from("/"),
             pending_cd: None,
             pending_cat_mode: CatMode::Normal,
             pending_klastfetch: false,
+            pending_games_list: false,
             pager_queue: VecDeque::new(),
             pager_total_lines: 0,
             pager_shown_lines: 0,
@@ -209,6 +226,8 @@ impl ShellActor {
             repl_busy: false,
             repl_code_buf: String::new(),
             active_dialog: None,
+            instance_num,
+            pending_direct_shutdown: false,
         }
     }
 
@@ -947,7 +966,7 @@ impl ShellActor {
         );
         let _ = writeln!(
             banner,
-            "Type 'help' for commands (try 'run /examples/en/hello.ks', 'repl', 'klastfetch', 'top')."
+            "Type 'welcome' for the Quick-Start Guide, 'help' for commands, or 'shutdown' to power off."
         );
         let _ = write!(banner, "{PROMPT}");
         self.emit_both(banner, ctx);
@@ -2176,6 +2195,13 @@ impl ShellActor {
     }
 
     fn handle_file_data(&mut self, data: &[u8], ctx: &mut Context<'_>) {
+        if self.pending_games_list {
+            self.pending_games_list = false;
+            let table = HighScoreTable::parse_bytes(data);
+            let out = Self::render_games_catalog(&table);
+            self.emit_both(out, ctx);
+            return;
+        }
         if let Some((script_path, background)) = self.pending_run_script.take() {
             let Ok(source) = core::str::from_utf8(data) else {
                 self.emit_both(
@@ -2283,6 +2309,18 @@ impl ShellActor {
             self.dispatch_wm_command(WmAction::ShowBootSplash, ctx);
             return;
         }
+        if args == "welcome" || args == "guide" {
+            self.dispatch_wm_command(WmAction::ShowWelcomeGuide, ctx);
+            return;
+        }
+        if args == "term" || args == "terminal" {
+            self.dispatch_wm_command(WmAction::SpawnTerminal, ctx);
+            return;
+        }
+        if args == "shutdown" || args == "poweroff" {
+            self.execute_shutdown_command(ctx);
+            return;
+        }
 
         let (sub, rest) = match args.split_once(char::is_whitespace) {
             Some((s, r)) => (s, r.trim()),
@@ -2369,7 +2407,7 @@ impl ShellActor {
                     out,
                     "    kill <actor_id>        Terminate a running user/script actor cleanly"
                 );
-                let _ = writeln!(out, "  Graphical Apps (KlastEdit & KlastBrowser):");
+                let _ = writeln!(out, "  Graphical Apps & Classic Arcade (KlastWM Windows):");
                 let _ = writeln!(
                     out,
                     "    edit <file>            Open modal text editor with Plan 9 Acme tag bar"
@@ -2377,6 +2415,18 @@ impl ShellActor {
                 let _ = writeln!(
                     out,
                     "    klast [url|file]       Open KlastBrowserActor (HTML/MD, TLS 1.3, link jump)"
+                );
+                let _ = writeln!(
+                    out,
+                    "    games                  List built-in arcade games & persistent /highscores.txt"
+                );
+                let _ = writeln!(
+                    out,
+                    "    snake | tetris         Launch Nokia-style Snake or 10x20 Falling-Blocks Tetris"
+                );
+                let _ = writeln!(
+                    out,
+                    "    pong  | batty          Launch 1P/2P Paddle Tennis or Arkanoid Brick-Breaker"
                 );
                 let _ = writeln!(out, "  Storage & FAT32 (StorageActor):");
                 let _ = writeln!(
@@ -2449,13 +2499,40 @@ impl ShellActor {
                     out,
                     "    fetch <url>            HTTP/1.1 GET over plain TCP or TLS 1.3"
                 );
-                let _ = writeln!(out, "  Window Manager (CompositorActor):");
+                let _ = writeln!(out, "  Window Manager & System Lifecycle (CompositorActor):");
+                let _ = writeln!(
+                    out,
+                    "    welcome / guide        Re-open the Quick-Start Cheat-Sheet Guide window"
+                );
+                let _ = writeln!(
+                    out,
+                    "    shutdown / poweroff    Flush FAT32 SD card & park CPU for safe power-off"
+                );
                 let _ = writeln!(
                     out,
                     "    wm <list|layout|focus|close> / spawn demo / echo / clear"
                 );
                 let _ = write!(out, "{PROMPT}");
                 self.emit_both(out, ctx);
+            }
+
+            "welcome" | "guide" => {
+                let mut card = format_welcome_guide_card();
+                if let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME) {
+                    let _ = ctx.send(
+                        comp_id,
+                        Message::WmCommand {
+                            reply_to: None,
+                            action: WmAction::ShowWelcomeGuide,
+                        },
+                    );
+                }
+                card.push_str(PROMPT);
+                self.emit_both(card, ctx);
+            }
+
+            "shutdown" | "poweroff" | "halt" => {
+                self.execute_shutdown_command(ctx);
             }
 
             "pwd" => {
@@ -2673,19 +2750,36 @@ impl ShellActor {
 
             "wm" => self.execute_wm_subcommand(rest, ctx),
 
+            "games" | "arcade" => self.execute_games_catalog(ctx),
+
+            "snake" => self.launch_arcade_game(ArcadeGameKind::Snake, ctx),
+            "tetris" => self.launch_arcade_game(ArcadeGameKind::Tetris, ctx),
+            "pong" => self.launch_arcade_game(ArcadeGameKind::Pong, ctx),
+            "batty" | "breakout" => self.launch_arcade_game(ArcadeGameKind::Batty, ctx),
+
             "spawn" => {
-                if rest == "demo" {
-                    self.demo_seq += 1;
-                    let inst = self.demo_seq;
-                    ctx.spawn_actor(Box::new(DemoMonitorActor::new(inst)), true);
-                    self.emit_both(
-                        format!(
-                            "spawned DemoMonitorActor #{inst} (tiling window requested)\n{PROMPT}"
-                        ),
-                        ctx,
-                    );
-                } else {
-                    self.emit_both(format!("usage: spawn demo\n{PROMPT}"), ctx);
+                match rest {
+                    "demo" => {
+                        self.demo_seq += 1;
+                        let inst = self.demo_seq;
+                        ctx.spawn_actor(Box::new(DemoMonitorActor::new(inst)), true);
+                        self.emit_both(
+                            format!(
+                                "spawned DemoMonitorActor #{inst} (tiling window requested)\n{PROMPT}"
+                            ),
+                            ctx,
+                        );
+                    }
+                    "snake" => self.launch_arcade_game(ArcadeGameKind::Snake, ctx),
+                    "tetris" => self.launch_arcade_game(ArcadeGameKind::Tetris, ctx),
+                    "pong" => self.launch_arcade_game(ArcadeGameKind::Pong, ctx),
+                    "batty" => self.launch_arcade_game(ArcadeGameKind::Batty, ctx),
+                    _ => {
+                        self.emit_both(
+                            format!("usage: spawn <demo|snake|tetris|pong|batty>\n{PROMPT}"),
+                            ctx,
+                        );
+                    }
                 }
             }
 
@@ -2767,6 +2861,58 @@ impl ShellActor {
                     ctx,
                 );
             }
+        }
+    }
+
+    fn execute_shutdown_command(&mut self, ctx: &mut Context<'_>) {
+        self.emit_both(
+            "[shutdown] Stopping active actors and syncing FAT32 microSD card...\n",
+            ctx,
+        );
+        if let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME) {
+            let _ = ctx.send(
+                comp_id,
+                Message::WmCommand {
+                    reply_to: None,
+                    action: WmAction::InitiateShutdown,
+                },
+            );
+            self.awaiting_reply = true;
+            return;
+        }
+
+        // Headless fallback when running without `CompositorActor`: broadcast `PrepareShutdown`,
+        // flush `StorageActor` directly, and park the scheduler once synced.
+        let self_id = ctx.self_id();
+        let targets: Vec<ActorId> = ctx
+            .directory_entries()
+            .iter()
+            .filter(|entry| {
+                entry.id != self_id
+                    && entry.name != STORAGE_ACTOR_NAME
+                    && entry.name != TELEMETRY_ACTOR_NAME
+                    && entry.name != NET_ACTOR_NAME
+                    && entry.name != WIFI_FIRMWARE_ACTOR_NAME
+            })
+            .map(|entry| entry.id)
+            .collect();
+        for target in targets {
+            let _ = ctx.send(target, Message::SystemControl(SystemCmd::PrepareShutdown));
+        }
+
+        if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) {
+            self.pending_direct_shutdown = true;
+            self.awaiting_reply = true;
+            let _ = ctx.send(
+                storage_id,
+                Message::StorageRequest {
+                    reply_to: self_id,
+                    cmd: StorageCmd::FlushAndSync,
+                },
+            );
+        } else {
+            self.emit_both(format!("[shutdown] {SAFE_POWEROFF_MESSAGE}\n"), ctx);
+            ctx.request_system_halt();
         }
     }
 
@@ -3465,10 +3611,227 @@ impl ShellActor {
                 };
                 GpioCmd::Read { pin }
             }
+            "servo" => {
+                let Some((pin_tok, deg_tok)) = rest.split_once(char::is_whitespace) else {
+                    self.emit_both(
+                        format!("usage: gpio servo <12|18> <0..180>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let Ok(pin) = pin_tok.trim().parse::<u8>() else {
+                    self.emit_both(format!("error: invalid GPIO pin '{pin_tok}'\n{PROMPT}"), ctx);
+                    return;
+                };
+                let Ok(raw_deg) = deg_tok.trim().parse::<i32>() else {
+                    self.emit_both(
+                        format!("error: invalid servo angle '{deg_tok}'\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                GpioCmd::SetServoAngle {
+                    pin,
+                    degrees: raw_deg.clamp(0, 180) as u8,
+                }
+            }
+            "dht" => {
+                let (pin_tok, model_tok) = match rest.split_once(char::is_whitespace) {
+                    Some((p, m)) => (p.trim(), m.trim()),
+                    None => (rest.trim(), "DHT11"),
+                };
+                let Ok(pin) = pin_tok.parse::<u8>() else {
+                    self.emit_both(
+                        format!("usage: gpio dht <pin> [dht11|dht22]\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let model = match model_tok.to_ascii_uppercase().as_str() {
+                    "" | "DHT11" | "11" => klastos_hal::DhtModel::Dht11,
+                    "DHT22" | "AM2302" | "22" => klastos_hal::DhtModel::Dht22,
+                    _ => {
+                        self.emit_both(
+                            format!("usage: gpio dht <pin> [dht11|dht22]\n{PROMPT}"),
+                            ctx,
+                        );
+                        return;
+                    }
+                };
+                GpioCmd::ReadDht { pin, model }
+            }
+            "tone" => {
+                let mut parts = rest.split_whitespace();
+                let (Some(pin_tok), Some(hz_tok), Some(ms_tok)) =
+                    (parts.next(), parts.next(), parts.next())
+                else {
+                    self.emit_both(
+                        format!("usage: gpio tone <12|13|18|19> <50..8000> <duration_ms>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let (Ok(pin), Ok(raw_hz), Ok(raw_ms)) = (
+                    pin_tok.parse::<u8>(),
+                    hz_tok.parse::<u32>(),
+                    ms_tok.parse::<u32>(),
+                ) else {
+                    self.emit_both(
+                        format!("usage: gpio tone <12|13|18|19> <50..8000> <duration_ms>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let freq_hz = if raw_hz == 0 {
+                    0
+                } else {
+                    raw_hz.clamp(50, 8_000) as u16
+                };
+                GpioCmd::StartTone {
+                    pin,
+                    freq_hz,
+                    duration_ms: raw_ms.min(60_000),
+                }
+            }
+            "notone" | "no_tone" => {
+                let Ok(pin) = rest.trim().parse::<u8>() else {
+                    self.emit_both(
+                        format!("usage: gpio notone <12|13|18|19>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                GpioCmd::StopTone { pin }
+            }
+            "ultrasonic" | "sonar" => {
+                let Some((trig_tok, echo_tok)) = rest.split_once(char::is_whitespace) else {
+                    self.emit_both(
+                        format!("usage: gpio ultrasonic <trig_pin> <echo_pin>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let (Ok(trig_pin), Ok(echo_pin)) = (
+                    trig_tok.trim().parse::<u8>(),
+                    echo_tok.trim().parse::<u8>(),
+                ) else {
+                    self.emit_both(
+                        format!("usage: gpio ultrasonic <trig_pin> <echo_pin>\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                GpioCmd::ReadUltrasonic { trig_pin, echo_pin }
+            }
+            "oled" => {
+                let (osub, orest) = match rest.split_once(char::is_whitespace) {
+                    Some((s, r)) => (s, r.trim()),
+                    None => (rest, ""),
+                };
+                match osub {
+                    "init" => GpioCmd::OledInit,
+                    "clear" => GpioCmd::OledClear,
+                    "show" => GpioCmd::OledShow,
+                    "text" => {
+                        let Some((x_tok, rem1)) = Self::split_first_arg(orest) else {
+                            self.emit_both(
+                                format!("usage: gpio oled text <x> <y> <text>\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        let Some((y_tok, msg_rest)) = Self::split_first_arg(rem1) else {
+                            self.emit_both(
+                                format!("usage: gpio oled text <x> <y> <text>\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        let (Ok(x), Ok(y)) = (x_tok.parse::<i32>(), y_tok.parse::<i32>()) else {
+                            self.emit_both(
+                                format!("usage: gpio oled text <x> <y> <text>\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        GpioCmd::OledText {
+                            x,
+                            y,
+                            text: String::from(msg_rest),
+                        }
+                    }
+                    "rect" => {
+                        let mut p = orest.split_whitespace();
+                        let (Some(xt), Some(yt), Some(wt), Some(ht)) =
+                            (p.next(), p.next(), p.next(), p.next())
+                        else {
+                            self.emit_both(
+                                format!("usage: gpio oled rect <x> <y> <w> <h> [0|1|true|false]\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        let (Ok(x), Ok(y), Ok(w), Ok(h)) = (
+                            xt.parse::<i32>(),
+                            yt.parse::<i32>(),
+                            wt.parse::<i32>(),
+                            ht.parse::<i32>(),
+                        ) else {
+                            self.emit_both(
+                                format!("usage: gpio oled rect <x> <y> <w> <h> [0|1|true|false]\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        let filled = matches!(p.next(), Some("1" | "true" | "TRUE" | "fill"));
+                        GpioCmd::OledRect {
+                            x,
+                            y,
+                            w,
+                            h,
+                            filled,
+                        }
+                    }
+                    "line" => {
+                        let mut p = orest.split_whitespace();
+                        let (Some(x1t), Some(y1t), Some(x2t), Some(y2t)) =
+                            (p.next(), p.next(), p.next(), p.next())
+                        else {
+                            self.emit_both(
+                                format!("usage: gpio oled line <x1> <y1> <x2> <y2>\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        let (Ok(x1), Ok(y1), Ok(x2), Ok(y2)) = (
+                            x1t.parse::<i32>(),
+                            y1t.parse::<i32>(),
+                            x2t.parse::<i32>(),
+                            y2t.parse::<i32>(),
+                        ) else {
+                            self.emit_both(
+                                format!("usage: gpio oled line <x1> <y1> <x2> <y2>\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        };
+                        GpioCmd::OledLine { x1, y1, x2, y2 }
+                    }
+                    _ => {
+                        self.emit_both(
+                            format!(
+                                "usage: gpio oled <init | clear | show | text <x> <y> <msg> | rect <x> <y> <w> <h> [0|1] | line <x1> <y1> <x2> <y2>>\n{PROMPT}"
+                            ),
+                            ctx,
+                        );
+                        return;
+                    }
+                }
+            }
             _ => {
                 self.emit_both(
                     format!(
-                        "usage: gpio <status | mode <pin> <input|output> | write <pin> <0|1> | read <pin> | trace <on|off>>\n{PROMPT}"
+                        "usage: gpio <status | mode <pin> <in|out> | write <pin> <0|1> | read <pin> | servo <12|18> <0..180> | tone <pin> <hz> <ms> | notone <pin> | dht <pin> [dht11|dht22] | ultrasonic <trig> <echo> | oled <init|clear|text|rect|line|show> | trace <on|off>>\n{PROMPT}"
                     ),
                     ctx,
                 );
@@ -3486,6 +3849,72 @@ impl ShellActor {
             Ok(()) => self.awaiting_reply = true,
             Err(err) => self.emit_both(format!("error: gpio request failed: {err}\n{PROMPT}"), ctx),
         }
+    }
+
+    fn launch_arcade_game(&mut self, kind: ArcadeGameKind, ctx: &mut Context<'_>) {
+        self.demo_seq = self.demo_seq.wrapping_add(1);
+        let seed = ctx.now_ticks() ^ ((self.demo_seq as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15));
+        ctx.spawn_actor(Box::new(ArcadeActor::new(kind, seed)), true);
+        let msg = format!(
+            "launched '{}' in a focused KlastWM window (Arrows/WASD: move, Space: action, P: pause, R: restart, Q/Esc: quit)\n",
+            kind.slug()
+        );
+        self.feed_graphical_terminal(&format!("{msg}{PROMPT}"));
+        ctx.emit_console(msg);
+    }
+
+    fn execute_games_catalog(&mut self, ctx: &mut Context<'_>) {
+        if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME)
+            && ctx
+                .send(
+                    storage_id,
+                    Message::StorageRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: StorageCmd::ReadFile {
+                            path: String::from(HIGHSCORES_PATH),
+                        },
+                    },
+                )
+                .is_ok()
+        {
+            self.pending_games_list = true;
+            self.awaiting_reply = true;
+            return;
+        }
+        let out = Self::render_games_catalog(&HighScoreTable::default());
+        self.emit_both(out, ctx);
+    }
+
+    fn render_games_catalog(table: &HighScoreTable) -> String {
+        let mut out = String::with_capacity(720);
+        let _ = writeln!(
+            out,
+            "KlastOS Classic Arcade Suite (40 FPS cooperative actors, persistent {}):",
+            HIGHSCORES_PATH
+        );
+        let _ = writeln!(
+            out,
+            "  COMMAND   HIGH SCORE   DESCRIPTION"
+        );
+        let _ = writeln!(
+            out,
+            "  -------------------------------------------------------------------------------------"
+        );
+        for kind in ArcadeGameKind::ALL {
+            let _ = writeln!(
+                out,
+                "  {:<8}  {:>10}   {}",
+                kind.slug(),
+                table.get(kind),
+                kind.tagline()
+            );
+        }
+        let _ = writeln!(
+            out,
+            "  Controls: Arrows/WASD move | Space rotate/launch | P pause | R restart | Q/Esc quit"
+        );
+        let _ = write!(out, "{PROMPT}");
+        out
     }
 
     fn render_gpio_status(&self, trace_enabled: bool, pins: &[GpioPinSnapshot]) -> String {
@@ -3518,23 +3947,39 @@ impl ShellActor {
 
 impl Actor for ShellActor {
     fn name(&self) -> &'static str {
-        SHELL_ACTOR_NAME
+        if self.instance_num <= 1 {
+            SHELL_ACTOR_NAME
+        } else {
+            SECONDARY_SHELL_ACTOR_NAME
+        }
     }
 
     fn handle(&mut self, msg: Message, ctx: &mut Context<'_>) {
         match msg {
             Message::Bootstrap => {
+                let win_title = if self.instance_num <= 1 {
+                    String::from("shell — KlastOS Terminal")
+                } else {
+                    format!("shell-{} — KlastOS Terminal", self.instance_num)
+                };
                 if let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME) {
                     let _ = ctx.send(
                         comp_id,
                         Message::CreateWindow {
                             owner: ctx.self_id(),
-                            title: String::from("shell — KlastOS Terminal"),
+                            title: win_title,
                             accepts_input: true,
                         },
                     );
                 }
-                self.emit_banner(ctx);
+                if self.instance_num <= 1 {
+                    self.emit_banner(ctx);
+                } else {
+                    self.feed_graphical_terminal(&format!(
+                        "KlastOS Terminal #{} ready (type 'welcome' for guide, Alt+Q to close)\n{PROMPT}",
+                        self.instance_num
+                    ));
+                }
             }
 
             Message::Tick { .. } => {
@@ -3599,12 +4044,32 @@ impl Actor for ShellActor {
                         self.pending_cd = None;
                         self.emit_both(format!("{message}\n{PROMPT}"), ctx);
                     }
+                    StorageEvent::Flushed { .. } => {
+                        if self.pending_direct_shutdown {
+                            self.pending_direct_shutdown = false;
+                            self.emit_both(format!("[shutdown] {SAFE_POWEROFF_MESSAGE}\n"), ctx);
+                            ctx.request_system_halt();
+                            return;
+                        }
+                        self.emit_both(format!("{SAFE_POWEROFF_MESSAGE}\n{PROMPT}"), ctx);
+                    }
                     StorageEvent::Error { message }
                     | StorageEvent::BlobError { message, .. } => {
+                        if self.pending_direct_shutdown {
+                            self.pending_direct_shutdown = false;
+                            self.emit_both(format!("[shutdown] {SAFE_POWEROFF_MESSAGE}\n"), ctx);
+                            ctx.request_system_halt();
+                            return;
+                        }
                         let was_cd = self.pending_cd.take().is_some();
                         let was_run = self.pending_run_script.take();
+                        let was_games = self.pending_games_list;
+                        self.pending_games_list = false;
                         self.pending_cat_mode = CatMode::Normal;
-                        if was_cd {
+                        if was_games {
+                            let out = Self::render_games_catalog(&HighScoreTable::default());
+                            self.emit_both(out, ctx);
+                        } else if was_cd {
                             self.emit_both(format!("error: cd: {message}\n{PROMPT}"), ctx);
                         } else if let Some((script_path, _)) = was_run {
                             self.emit_both(
@@ -3672,7 +4137,12 @@ impl Actor for ShellActor {
 
             Message::GpioResponse(ev) => {
                 let formatted = match ev {
-                    GpioEvent::Ok { message, .. } => format!("{message}\n{PROMPT}"),
+                    GpioEvent::Ok { message, .. }
+                    | GpioEvent::ServoOk { message, .. }
+                    | GpioEvent::ToneOk { message, .. }
+                    | GpioEvent::DhtSample { message, .. }
+                    | GpioEvent::UltrasonicSample { message, .. }
+                    | GpioEvent::OledOk { message, .. } => format!("{message}\n{PROMPT}"),
                     GpioEvent::Error { message, .. } => format!("error: {message}\n{PROMPT}"),
                     GpioEvent::StatusReport {
                         trace_enabled,
@@ -3873,12 +4343,48 @@ impl Actor for ShellActor {
                 );
             }
 
+            Message::WindowClosed { window_id } => {
+                if self.instance_num > 1 && self.window_id == Some(window_id) {
+                    self.window_id = None;
+                    if let Some(script_id) = self.fg_script.take() {
+                        let _ = ctx.send(
+                            script_id,
+                            Message::TerminateActor {
+                                reply_to: None,
+                                reason: String::from("terminal closed"),
+                            },
+                        );
+                    }
+                    if let Some(repl_id) = self.repl_actor.take() {
+                        let _ = ctx.send(
+                            repl_id,
+                            Message::TerminateActor {
+                                reply_to: None,
+                                reason: String::from("terminal closed"),
+                            },
+                        );
+                    }
+                    ctx.exit_self();
+                    return;
+                }
+            }
+
+            Message::SystemControl(SystemCmd::PrepareShutdown) => {
+                self.top_active = false;
+                self.active_dialog = None;
+                self.fg_script = None;
+                self.repl_actor = None;
+                if self.instance_num > 1 {
+                    ctx.exit_self();
+                    return;
+                }
+            }
+
             Message::ConsoleWrite(_)
             | Message::QueryTelemetry { .. }
             | Message::KernelStatsSnapshot { .. }
             | Message::CreateWindow { .. }
             | Message::SetWindowTitle { .. }
-            | Message::WindowClosed { .. }
             | Message::SubmitDrawList { .. }
             | Message::WmCommand { .. }
             | Message::WmQueryState { .. }

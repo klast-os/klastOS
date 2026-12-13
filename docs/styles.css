@@ -148,9 +148,12 @@ pre code {
   text-decoration: none !important;
 }
 
-.brand img {
+.brand img,
+.msvg {
   width: 36px;
   height: 36px;
+  display: block;
+  overflow: visible;
   object-fit: contain;
 }
 
@@ -907,11 +910,13 @@ tr:last-child td {
   justify-content: center;
 }
 
-.mascot-logo-box img {
+.mascot-logo-box img,
+.mascot-logo-box .msvg {
   width: 100%;
   max-width: 180px;
   height: auto;
   display: block;
+  color: #000;
 }
 
 .wallpapers-grid {
@@ -1177,7 +1182,8 @@ tr:last-child td {
     font-size: 1rem;
   }
 
-  .brand img {
+  .brand img,
+  .brand .msvg {
     width: 30px;
     height: 30px;
   }
@@ -1227,58 +1233,23 @@ tr:last-child td {
   }
 }
 
-/* Mochi micro-animations: one entrance on load, then completely still. Hover/focus gets a short
-   paw-wave, an EN | RO switch gets a wink (class added by app.js). Reduced motion: static. */
-@media (prefers-reduced-motion: no-preference) {
-  .brand-mark,
-  #brand-logo {
-    transform-origin: 50% 90%;
-  }
-
-  .brand-mark {
-    animation: mochi-enter 650ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  }
-
-  .brand-name,
-  .brand-version {
-    animation: mochi-fade 650ms cubic-bezier(0.22, 1, 0.36, 1) 160ms backwards;
-  }
-
-  .brand-version {
-    animation-delay: 280ms;
-  }
-
-  .hero-art-card {
-    animation: mochi-fade 650ms cubic-bezier(0.22, 1, 0.36, 1) 120ms backwards;
-  }
-
-  .brand:hover #brand-logo,
-  .brand:focus-visible #brand-logo {
-    animation: mochi-wave 600ms ease-in-out;
-  }
-
-  #brand-logo.mochi-wink {
-    animation: mochi-wink 520ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
+/* Mochi */
+div.m-rig .msvg>g>g{clip-path:inset(0 0 16.1% 0)}
+.msvg>image{clip-path:inset(83.9% 0 0 0)}
+div.m-rig circle{fill:#fff}
+.msvg circle{opacity:0}
+.msvg path{opacity:0;fill:none;stroke:currentColor;stroke-width:8;stroke-linecap:round}
+@media (prefers-reduced-motion:no-preference){
+  :root{--e:cubic-bezier(.22,1,.36,1)}
+  .msvg g{transform-box:view-box;transform-origin:50% 77%}
+  .msvg>g{animation:mi .65s var(--e) backwards}
+  .msvg>image,.brand-name,.brand-version{animation:mu .52s var(--e) .17s backwards}
+  .brand-version{animation-delay:.26s}
+  .hero-art-card{animation:mu .65s var(--e) .09s backwards}
+  :is(.m-rig:is(:hover,:focus-visible),.mwk) .msvg>g>g{animation:mw .6s var(--e)}
+  .m-rig:is(:hover,:focus-visible) .msvg :is(circle,path),.mwk .msvg :is(circle,path):nth-of-type(2){animation:mb .6s}
 }
-
-@keyframes mochi-enter {
-  0% { opacity: 0; transform: translateY(8px) rotate(-4deg); }
-  60% { opacity: 1; transform: translateY(-1px) rotate(2deg); }
-  100% { transform: none; }
-}
-
-@keyframes mochi-fade {
-  from { opacity: 0; transform: translateY(6px); }
-}
-
-@keyframes mochi-wave {
-  25% { transform: rotate(-8deg); }
-  55% { transform: rotate(6deg); }
-  80% { transform: rotate(-2deg); }
-}
-
-@keyframes mochi-wink {
-  35% { transform: scale(1.08, 0.86) rotate(-6deg); }
-  70% { transform: scale(0.98, 1.04) rotate(3deg); }
-}
+@keyframes mi{0%{opacity:0;transform:translateY(16px) rotate(-4deg)}62%{opacity:1;transform:translateY(-3px) rotate(2deg)}}
+@keyframes mu{from{opacity:0;transform:translateY(7px)}}
+@keyframes mw{30%{transform:rotate(-5.5deg)}65%{transform:rotate(3.5deg)}}
+@keyframes mb{20%,66%{opacity:0}34%,50%{opacity:1}}

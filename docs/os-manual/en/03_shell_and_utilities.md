@@ -15,8 +15,11 @@
 | **`Ctrl+U`** | `0x15` | Clears the entire current command line buffer. |
 | **`Ctrl+L`** | `0x0C` | Clears the terminal viewport and redraws `klastos> `. |
 | **`Ctrl+C`** | `0x03` | Cancels current input line, exits `top` / `cat --page`, or sends urgent `Message::ScriptInterrupt` to stop a foreground `.ks` script or TUI dialog. |
-| **`Ctrl+T`** | `0x14` | Intercepted globally by `CompositorActor`: toggles `Tiling` ↔ `Monocle` layout. |
-| **`Ctrl+N`** | `0x0E` | Intercepted globally by `CompositorActor`: cycles focus to the next window. |
+| **`Alt+Enter`** | `ESC`+`0x0D` | Intercepted globally by `CompositorActor`: spawns a new tiled `ShellActor` terminal (`shell-2..N`). |
+| **`Alt+Tab` / `Ctrl+N`** | `ESC`+`0x09` / `0x0E` | Intercepted globally by `CompositorActor`: cycles focus to the next window. |
+| **`Alt+M` / `Ctrl+T`** | `ESC`+`m` / `0x14` | Intercepted globally by `CompositorActor`: toggles `Tiling` ↔ `Monocle` layout. |
+| **`Alt+Q`** | `ESC`+`q` | Intercepted globally by `CompositorActor`: closes the active non-primary window. |
+| **`Alt+Shift+Q`** | `ESC`+`Q` | Intercepted globally by `CompositorActor`: initiates orderly safe system shutdown. |
 
 ---
 
@@ -64,17 +67,20 @@ All relative paths resolve against `ShellActor`'s working directory (initially `
 
 > **Developer Note — Actor Introspection & Direct Message Injection (`inspect` / `send`):** In `v0.1.0`, `ps`, `top`, `mem`, `wm status`, `net status`, `fw status`, `gpio status`, and `ping telemetry` expose complete per-actor state and IPC RTT without breaking Rust's type-safe closed `Message` enum. When extending `ShellActor` during driver development (see Chapter 6), developers frequently add custom debug verbs (such as `inspect <id>` filtering `KernelStatsSnapshot::actors` or `send <id> ping` dispatching `Message::Ping { reply_to: ctx.self_id(), .. }`) in `crates/services/src/shell.rs`.
 
-### Application, Scripting, Firmware, GPIO & Window Commands
+### Application, Scripting, Arcade, Firmware, GPIO, Window & Lifecycle Commands
 
-- **`edit <file>`** — Spawns `KlastEditActor` in a new tiled `KlastWM` window bound to `<file>`.
+- **`welcome`** *(alias: **`guide`**)* — Prints the Quick-Start Cheat-Sheet to the terminal/UART and re-opens the centered graphical **Welcome & Quick-Start Guide** modal in `CompositorActor` (`WmAction::ShowWelcomeGuide`).
+- **`edit <file>`** — Spawns `KlastEditActor` (`"klastedit"`) in a new tiled `KlastWM` window bound to `<file>`.
 - **`klast [url|path]`** *(alias: **`browser`**)* — Spawns `KlastBrowserActor` opening an `http://` / `https://` URL or local FAT32 `.md` / `.txt` / `.html` document (defaults to `/bookmarks.md`, which links directly to `/manual/` and `/os-manual/`).
+- **`games`** *(alias: **`arcade`**)* & **`snake` | `tetris` | `pong` | `batty`** — Displays the built-in retro arcade catalog and persistent FAT32 `/highscores.txt` leaderboard, or spawns an isolated `ArcadeActor` (`"arcade"`) window running Nokia-style *Snake*, `10×20` *Tetris*, 1P/2P *Pong*, or *Batty* (*Breakout*).
 - **`run [--bg|-b] <file.ks> [&]`** — Loads `<file.ks>` from `StorageActor` and spawns an isolated `ScriptActor` executing KlastScript bytecode (`--bg` or trailing `&` runs asynchronously in the background and prints its `ActorId`).
 - **`repl`** — Launches an interactive multi-line KlastScript session (`ks> ` / `..> `; type `exit`, `quit`, or `:q` to leave).
 - **`fw [status|reload]`** *(alias: **`firmware`**)* — Queries `WifiBootstrapActor` (`"wifi-fw"`) for CYW43 firmware/NVRAM blob streaming progress, byte counts, and IEEE 802.3 CRC-32 checksums, or triggers a fresh non-blocking reload from `/firmware/`.
 - **`gpio [status|mode|write|read|trace]`** — Inspects or controls the 19 user-safe Raspberry Pi GPIO header pins (covered in detail in Chapter 6).
 - **`net [status|ntp]`**, **`settime [epoch]`**, **`fetch <url>`** — Network interface inspection, SNTPv4 clock synchronization, manual UTC epoch configuration, and HTTP/1.1 + TLS 1.3 command-line fetching (Chapter 5).
-- **`wm [list|layout|focus|close|splash]`** & **`splash`** — Command-line control of `CompositorActor` windows, layouts, and the Mochi boot splash screen (Chapter 4).
-- **`spawn demo`** — Launches `DemoMonitorActor` (`"demo-mon"`), an educational example GUI actor rendering live telemetry bars in a tiled window.
+- **`wm [list|layout|focus|close|splash|welcome|term|shutdown]`** & **`splash`** — Command-line control of `CompositorActor` windows, layouts, secondary terminal spawning (`wm term`), Welcome guide, and the Mochi boot splash screen (Chapter 4).
+- **`spawn <demo|snake|tetris|pong|batty>`** — Launches `DemoMonitorActor` (`"demo-mon"`) or any built-in `ArcadeActor` game in a tiled window.
+- **`shutdown`** *(aliases: **`poweroff`**, **`halt`**)* — Executes the orderly actor-coordinated power-off sequence: broadcasts `SystemCmd::PrepareShutdown` to stop running scripts, arcade games, editors, and active GPIO tones, waits for pending writes via `ShutdownSyncBarrier`, sends `StorageCmd::FlushAndSync` to flush FAT32 metadata and SD controller buffers (`BlockDevice::sync`), displays Mochi's *"SD card synced. It is now safe to unplug your Raspberry Pi."* confirmation screen, and parks the CPU cleanly (`cpu::park_for_poweroff()`).
 
 ---
 
@@ -87,3 +93,4 @@ All persistent storage in KlastOS is owned exclusively by **`StorageActor<B: Blo
 3. **VFAT Long File Name (LFN) Interoperability:** While `embedded-sdmmc` natively indexes classic MS-DOS `8.3` directory entries, `StorageActor::read_vfat_lfn` inspects preceding `32`-byte VFAT LFN directory slots (`attr == 0x0F`, verifying the 8.3 checksum across sector boundaries) to display full mixed-case UTF-16LE filenames (`01_story_and_basics.md`, `brcmfmac43430-sdio.bin`). When creating new files with names longer than `8.3`, `derive_create_sfn` allocates collision-free `BASE6~N.EXT` entries while caching exact display casing in `lfn_aliases`.
 4. **Wall-Clock FAT32 Timestamps (`FatWallClock`):** Bridges `KlastEpochClock` (synchronized via `net ntp` SNTPv4 or `settime`) directly into `embedded-sdmmc::TimeSource` so newly saved `.ks` scripts and exported `.md` bookmarks carry accurate calendar timestamps when inspected on macOS, Linux, or Windows.
 5. **Cooperative Chunked Binary Streaming (`StorageCmd::ReadBlob`):** Supports up to `512 KiB` (`MAX_BLOB_SIZE_BYTES`) raw driver firmware blobs by reading only `BLOB_CHUNK_BYTES = 2048` (`4` sectors) per scheduler turn and self-scheduling `Message::StoragePumpBlob`, keeping audio/UART/GUI frame times below a millisecond throughout heavy SD I/O.
+6. **Leading-Dot Marker Persistence & Shutdown Flush (`/.welcomed` & `StorageCmd::FlushAndSync`):** Maps leading-dot root marker files such as `/.welcomed` deterministically to collision-free `8.3` entries (`WELCOMED.KDF`) paired with VFAT LFN alias recovery so first-boot state survives reboots cleanly. During system shutdown, `StorageCmd::FlushAndSync` closes any open blob streams and calls `BlockDevice::sync()` (`Bcm283xEmmc::sync`, waiting for `SR_CMD_INHIBIT | SR_DAT_INHIBIT` clear) before replying with `StorageEvent::Flushed`.

@@ -5,6 +5,7 @@
 | Command & Syntax | Target Actor | Summary |
 | :--- | :--- | :--- |
 | `help` *(or `?`)* | `shell` | Prints categorized command summary. |
+| `welcome` *(or `guide`)* | `shell` + `compositor` | Prints Quick-Start cheat-sheet and opens the centered graphical **Welcome Guide** modal. |
 | `echo [text...]` | `shell` | Prints arguments to terminal and UART. |
 | `clear` *(or `Ctrl+L`)* | `shell` | Clears terminal scrollback viewport. |
 | `pwd` / `cd [dir]` | `shell` + `storage` | Displays or changes current working directory (`/` default). |
@@ -16,8 +17,10 @@
 | `mv <src> <dst>` | `storage` | Moves or renames file on FAT32 volume. |
 | `rm [-f] <file>` | `storage` | Deletes file from FAT32 volume. |
 | `mkdir [-p] <dir>` | `storage` | Creates FAT32 subdirectory. |
-| `edit <file>` | spawns `edit` | Opens modal `KlastEdit` window with Plan 9 Acme tag bar. |
+| `edit <file>` | spawns `klastedit` | Opens modal `KlastEdit` window with Plan 9 Acme tag bar. |
 | `klast [url\|path]` | spawns `klast` | Opens `KlastBrowser` (`https://`, `http://`, or local `.md`/`.html`; default `/bookmarks.md`). |
+| `games` *(or `arcade`)* | `shell` + `storage` | Lists built-in retro arcade games and displays persistent `/highscores.txt` leaderboard. |
+| `snake` / `tetris` / `pong` / `batty` | spawns `arcade` | Launches playable tiled `ArcadeActor` game window (auto-saves high scores to `/highscores.txt`). |
 | `run [--bg] <file.ks> [&]` | spawns `script` | Executes KlastScript `.ks` program (`--bg` / `&` runs in background). |
 | `repl` | spawns `script` | Interactive KlastScript REPL (`ks> ` / `..> `; `exit` to leave). |
 | `kill <actor_id>` | `Scheduler` | Sends urgent `TerminateActor` to non-core actor (`7`, `#7`, `actor#7`). |
@@ -31,8 +34,9 @@
 | `settime [unix_epoch]` | `net` | Displays or manually sets `KlastEpochClock` UTC timestamp. |
 | `ping [telemetry\|<host>]` | `telemetry` / `net` | Measures kernel actor IPC RTT (`telemetry`) or sends ICMPv4 Echo (`<host>`). |
 | `fetch <http(s)://url>` | `net` | Performs HTTP/1.1 GET (over TLS 1.3 for `https://`) and prints response summary. |
-| `wm [list\|layout\|focus\|close\|splash]` | `compositor` | Controls `KlastWM` tiling/monocle layout, focus, window closure, or splash. |
-| `splash` / `spawn demo` | `compositor` / `demo` | Displays Mochi boot splash overlay / spawns `DemoMonitorActor` window. |
+| `wm [list\|layout\|focus\|close\|splash\|welcome\|term\|shutdown]` | `compositor` | Controls `KlastWM` layout, focus, window closure, secondary terminals, Welcome guide, or shutdown. |
+| `splash` / `spawn <demo\|snake\|...>` | `compositor` / `app` | Displays Mochi boot splash overlay / spawns `DemoMonitorActor` or `ArcadeActor` window. |
+| `shutdown` *(or `poweroff`, `halt`)* | `compositor` + `storage` | Stops user actors (`PrepareShutdown`), syncs FAT32 SD card (`FlushAndSync`), shows safe-unplug screen, and halts CPU. |
 
 ---
 
@@ -40,8 +44,12 @@
 
 | Scope | Key / Chord | Function |
 | :--- | :--- | :--- |
-| **Global (`KlastWM`)** | `Ctrl+T` (`0x14`) | Toggle layout between **Master-Stack Tiling** (`56:44`) and **Monocle** (`[M]`). |
-| **Global (`KlastWM`)** | `Ctrl+N` (`0x0E`) | Cycle keyboard focus across open windows (`*1:shell` $\rightarrow$ `*2:edit` $\rightarrow$ ...). |
+| **Global (`KlastWM`)** | `Alt+Enter` (`ESC`+`CR`) | Spawn a new tiled secondary `ShellActor` terminal window (`shell-2..N`). |
+| **Global (`KlastWM`)** | `Alt+Tab` or `Ctrl+N` (`0x0E`) | Cycle keyboard focus across open windows (`*1:shell` $\rightarrow$ `*2:klastedit` $\rightarrow$ ...). |
+| **Global (`KlastWM`)** | `Alt+M` or `Ctrl+T` (`0x14`) | Toggle layout between **Master-Stack Tiling** (`56:44`) and **Monocle** (`[M]`). |
+| **Global (`KlastWM`)** | `Alt+Q` (`ESC`+`q`) | Close currently focused non-primary window (`WindowId(1)` is protected). |
+| **Global (`KlastWM`)** | `Alt+Shift+Q` or `Ctrl+Alt+Del` | Initiate orderly system shutdown (`PrepareShutdown` $\rightarrow$ `FlushAndSync` $\rightarrow$ safe power-off). |
+| **Welcome Modal** | `Enter` / `Space` / `Esc` | Dismiss centered **Welcome & Quick-Start Guide** (writes `/.welcomed` on first boot). |
 | **Shell / Script** | `Ctrl+C` (`0x03`) | Interrupt foreground `.ks` script / TUI dialog (`ScriptInterrupt`) or exit `top`. |
 | **Shell** | `Ctrl+U` / `Ctrl+L` | Clear current input line (`Ctrl+U`) / clear terminal viewport (`Ctrl+L`). |
 | **`KlastEdit` (Any)** | `Ctrl+S` / `Ctrl+R` | Save buffer to FAT32 / Reload buffer from FAT32. |
@@ -72,6 +80,11 @@ framebuffer_depth=32
 ### `/firmware/` Directory Layout (Loaded by `WifiBootstrapActor`)
 - `/firmware/brcmfmac43430-sdio.bin` & `/firmware/brcmfmac43430-sdio.txt` — Raspberry Pi Zero W (`CYW43430`).
 - `/firmware/brcmfmac43436-sdio.bin` & `/firmware/brcmfmac43436-sdio.txt` — Raspberry Pi Zero 2 W (`CYW43436`).
+
+### System Marker & Persistent Application Files (`FAT32` Root)
+- `/.welcomed` *(stored on FAT32 as `WELCOMED.KDF` + VFAT LFN)* — Created automatically when the user dismisses the First-Boot Welcome & Quick-Start Guide (`rm /.welcomed` re-enables first-boot presentation).
+- `/highscores.txt` — Persistent key-value high-score table maintained by `ArcadeActor` (`snake`, `tetris`, `pong`, `batty`).
+- `/alarm_log.txt` — Motion-event log created by Volume II's PIR Room Intruder Alarm (`room_alarm.ks` / `alarma_camera.ks`).
 
 ### `/wifi.conf` & `/mail.conf` (Milestone 7 Wireless & Mail Services)
 ```ini

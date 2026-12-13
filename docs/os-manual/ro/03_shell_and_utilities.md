@@ -15,8 +15,11 @@
 | **`Ctrl+U`** | `0x15` | Golește complet linia de comandă în curs de editare. |
 | **`Ctrl+L`** | `0x0C` | Curăță ecranul terminalului și reafișează promptul `klastos> `. |
 | **`Ctrl+C`** | `0x03` | Anulează linia curentă, închide `top` / `cat --page` sau trimite mesajul urgent `Message::ScriptInterrupt` pentru a opri un script `.ks` ori un dialog TUI. |
-| **`Ctrl+T`** | `0x14` | Interceptat global de `CompositorActor`: comută aranjamentul `Tiling` ↔ `Monocle`. |
-| **`Ctrl+N`** | `0x0E` | Interceptat global de `CompositorActor`: mută focusul pe fereastra următoare. |
+| **`Alt+Enter`** | `ESC`+`0x0D` | Interceptat global de `CompositorActor`: deschide un terminal nou `ShellActor` (`shell-2..N`). |
+| **`Alt+Tab` / `Ctrl+N`** | `ESC`+`0x09` / `0x0E` | Interceptat global de `CompositorActor`: mută focusul pe fereastra următoare. |
+| **`Alt+M` / `Ctrl+T`** | `ESC`+`m` / `0x14` | Interceptat global de `CompositorActor`: comută aranjamentul `Tiling` ↔ `Monocle`. |
+| **`Alt+Q`** | `ESC`+`q` | Interceptat global de `CompositorActor`: închide fereastra activă (terminalul primar este protejat). |
+| **`Alt+Shift+Q`** | `ESC`+`Q` | Interceptat global de `CompositorActor`: inițiază secvența ordonată de oprire sigură. |
 
 ---
 
@@ -64,17 +67,20 @@ Căile relative sunt rezolvate față de directorul curent din `ShellActor` (ini
 
 > **Notă pentru dezvoltatori — Introspecția actorilor și injecția de mesaje (`inspect` / `send`):** În `v0.1.0`, comenzile `ps`, `top`, `mem`, `wm status`, `net status`, `fw status`, `gpio status` și `ping telemetry` expun complet starea fiecărui actor fără a compromite siguranța tipurilor din enumerarea închisă `Message`. Atunci când extind `ShellActor` (Capitolul 6), dezvoltatorii pot adăuga cu ușurință subcomenzi de depanare precum `inspect <id>` (filtrând `KernelStatsSnapshot::actors`) sau `send <id> ping` (`Message::Ping`) în `crates/services/src/shell.rs`.
 
-### Lansarea aplicațiilor, scripturilor, firmware-ului, GPIO și ferestrelor
+### Lansarea aplicațiilor, scripturilor, jocurilor, firmware-ului, GPIO și oprirea sistemului
 
-- **`edit <fișier>`** — Deschide editorul modal `KlastEditActor` într-o fereastră nouă `KlastWM`.
+- **`welcome`** *(alias: **`guide`**)* — Afișează ghidul rapid în consolă/UART și redeschide fereastra grafică centrată **Welcome & Quick-Start Guide** în `CompositorActor` (`WmAction::ShowWelcomeGuide`).
+- **`edit <fișier>`** — Deschide editorul modal `KlastEditActor` (`"klastedit"`) într-o fereastră nouă `KlastWM`.
 - **`klast [url|cale]`** *(alias: **`browser`**)* — Lansează `KlastBrowserActor` pentru o adresă `http://` / `https://` sau un document local FAT32 `.md` / `.txt` / `.html` (implicit `/bookmarks.md`, care conține legături directe către `/manual/` și `/os-manual/`).
+- **`games`** *(alias: **`arcade`**)* și **`snake` | `tetris` | `pong` | `batty`** — Afișează catalogul jocurilor retro integrate și clasamentul persistent `/highscores.txt` de pe cardul FAT32, sau lansează într-o fereastră `ArcadeActor` (`"arcade"`) jocurile *Snake*, *Tetris* (`10×20`), *Pong* (1P/2P) sau *Batty* (*Breakout*).
 - **`run [--bg|-b] <fișier.ks> [&]`** — Citește `<fișier.ks>` prin `StorageActor` și lansează un `ScriptActor` izolat (`--bg` sau `&` îl rulează în fundal și îi afișează `ActorId`-ul).
 - **`repl`** — Pornește mediul interactiv multi-linie KlastScript (`ks> ` / `..> `; ieșire prin `exit`, `quit` sau `:q`).
 - **`fw [status|reload]`** *(alias: **`firmware`**)* — Afișează starea încărcării firmware-ului Wi-Fi CYW43 și sumele de control CRC-32 din `WifiBootstrapActor` (`"wifi-fw"`) sau declanșează reîncărcarea neblocantă din `/firmware/`.
 - **`gpio [status|mode|write|read|trace]`** — Inspectează și controlează cei 19 pini GPIO siguri (Capitolul 6).
 - **`net [status|ntp]`**, **`settime [epoch]`**, **`fetch <url>`** — Starea rețelei, sincronizarea SNTPv4, setarea ceasului UTC și descărcări HTTP/1.1 + TLS 1.3 din consolă (Capitolul 5).
-- **`wm [list|layout|focus|close|splash]`** și **`splash`** — Controlul ferestrelor `CompositorActor`, al modului tiling/monocle și al ecranului de boot Mochi (Capitolul 4).
-- **`spawn demo`** — Deschide `DemoMonitorActor` (`"demo-mon"`), un actor grafic demonstrativ.
+- **`wm [list|layout|focus|close|splash|welcome|term|shutdown]`** și **`splash`** — Controlul ferestrelor `CompositorActor`, al modului tiling/monocle, deschiderea de terminale secundare (`wm term`), ghidul de bun-venit și ecranul Mochi (Capitolul 4).
+- **`spawn <demo|snake|tetris|pong|batty>`** — Deschide `DemoMonitorActor` (`"demo-mon"`) sau un joc `ArcadeActor` într-o fereastră proprie.
+- **`shutdown`** *(aliasuri: **`poweroff`**, **`halt`**)* — Execută secvența sigură de oprire: transmite `SystemCmd::PrepareShutdown` pentru a opri curat scripturile, jocurile, editoarele și tonurile PWM active, așteaptă finalizarea scrierilor prin `ShutdownSyncBarrier`, trimite `StorageCmd::FlushAndSync` către `StorageActor` (`BlockDevice::sync`), afișează ecranul Mochi *„SD card synced. It is now safe to unplug your Raspberry Pi.”* și parchează procesorul (`cpu::park_for_poweroff()`).
 
 ---
 
@@ -87,3 +93,4 @@ Căile relative sunt rezolvate față de directorul curent din `ShellActor` (ini
 3. **Interoperabilitate VFAT cu nume lungi de fișiere (LFN):** Peste intrările clasice `8.3` din `embedded-sdmmc`, `StorageActor::read_vfat_lfn` parcurge intrările precedente VFAT LFN de câte `32` de octeți (`attr == 0x0F`, validând suma de control `8.3` inclusiv peste granițele dintre sectoare) pentru a reda numele complete UTF-16LE (`01_story_and_basics.md`, `brcmfmac43430-sdio.bin`). La crearea de fișiere noi cu nume lungi, `derive_create_sfn` alocă nume scurte fără coliziuni (`BASE6~N.EXT`) și păstrează scrierea exactă în `lfn_aliases`.
 4. **Marcaje temporale reale (`FatWallClock`):** Conectează ceasul `KlastEpochClock` (sincronizat prin `net ntp` sau `settime`) la `embedded-sdmmc::TimeSource`, astfel încât toate fișierele salvate în KlastOS poartă data și ora exactă atunci când cardul este citit pe macOS, Linux sau Windows.
 5. **Citire binară fragmentată neblocantă (`StorageCmd::ReadBlob`):** Permite citirea blob-urilor de firmware de până la `512 KiB` (`MAX_BLOB_SIZE_BYTES`) în calupuri de doar `BLOB_CHUNK_BYTES = 2048` (`4` sectoare) pe tură, auto-planificând `Message::StoragePumpBlob` între citiri pentru a menține latența sistemului sub o milisecundă.
+6. **Fișiere-marcaj cu punct inițial și sincronizarea la oprire (`/.welcomed` și `StorageCmd::FlushAndSync`):** Mapează determinist fișierele-marcaj din rădăcină precum `/.welcomed` pe intrări `8.3` fără coliziuni (`WELCOMED.KDF`) însoțite de aliasuri VFAT LFN, astfel încât starea primei porniri se păstrează între reporniri. La oprirea sistemului, `StorageCmd::FlushAndSync` închide transferurile active și apelează `BlockDevice::sync()` (`Bcm283xEmmc::sync`, așteptând eliberarea biților `SR_CMD_INHIBIT | SR_DAT_INHIBIT`) înainte de a confirma prin `StorageEvent::Flushed`.

@@ -26,8 +26,8 @@
   <!-- Sticky Navigation Bar -->
   <header class="site-header" id="site-header">
     <div class="container nav-inner">
-      <a class="brand" href="#top">
-        <span class="brand-mark"><img id="brand-logo" src="assets/mochi_mark_dark.png" alt="Mochi mascot emblem" data-i18n-attr="alt:brand.logoAlt" /></span>
+      <a class="brand m-rig" href="#top">
+        <span class="brand-mark"><svg class="msvg" viewBox="0 0 512 512" role="img" aria-label="Mochi mascot emblem" data-i18n-attr="aria-label:brand.logoAlt"><defs><mask id="mem"><rect width="512" height="512" fill="#fff"/><circle cx="211" cy="132" r="15"/><circle cx="301" cy="132" r="15"/></mask></defs><g><g><image id="brand-logo" href="assets/mochi_mark_dark.png" width="512" height="512" mask="url(#mem)"/><path d="M198 134q13-12 26 0"/><path d="M288 134q13-12 26 0"/></g></g></svg></span>
         <span class="brand-name">KlastOS</span>
         <span class="brand-version">v0.1.0 "Mochi"</span>
       </a>
@@ -451,9 +451,7 @@
         </div>
 
         <div class="mascot-banner">
-          <div class="mascot-logo-box">
-            <img src="assets/klastos_logo.jpeg" alt="Official KlastOS Mochi monochrome logo" data-i18n-attr="alt:art.logoAlt" />
-          </div>
+          <div class="mascot-logo-box m-rig"><svg class="msvg" viewBox="0 0 512 512" role="img" aria-label="Official KlastOS Mochi monochrome logo" data-i18n-attr="aria-label:art.logoAlt"><g><g><image href="assets/klastos_logo.jpeg" width="512" height="512"/><circle cx="211" cy="132" r="15"/><circle cx="301" cy="132" r="15"/><path d="M198 134q13-12 26 0"/><path d="M288 134q13-12 26 0"/></g></g><image href="assets/klastos_logo.jpeg" width="512" height="512"/></svg></div>
           <div>
             <h3 style="margin: 0 0 0.55rem;" data-i18n="art.pipelineTitle">From 2048×2048 Ink Linework to Bare-Metal Boot Splash</h3>
             <p style="margin: 0 0 1rem; color: var(--text-secondary);" data-i18n-html="art.pipelineDesc">During <code>cargo build</code>, <code>crates/gfx/build.rs</code> decodes <code>assets/klastos_logo.jpeg</code> with a self-contained baseline JPEG decoder, topologically flood-fills Mochi's ice-white fur &amp; white sticker rim with an isotropic electric-cyan (<code>#28C8F4</code>) aura, and resamples via a separable <strong>Lanczos3</strong> kernel into <code>klastos_logo_256_midnight.rgb</code> (boot splash), <code>klastos_logo_256.alpha</code> (light theme), and <code>klastos_logo_96.alpha</code> (<code>klastfetch</code>).</p>

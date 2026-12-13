@@ -36,7 +36,7 @@ Spațiul de lucru KlastOS (`Cargo.toml`, Rust Edition `2024`, licență `GPL-3.0
                     +-------------------+-------------------+
                     |           crates/services             |
                     |  shell, compositor, storage, net,     |
-                    |  browser, editor, script, gpio, fw    |
+                    |  browser, editor, arcade, script, gpio|
                     |        #![forbid(unsafe_code)]        |
                     +-----+-------------+-------------+-----+
                           |             |             |
@@ -67,9 +67,9 @@ Spațiul de lucru KlastOS (`Cargo.toml`, Rust Edition `2024`, licență `GPL-3.0
 | **`UartDevice`** | I/O serial neblocant (`init`, `try_read_byte`, `try_write_byte`, `flush`, `UartWriter`). | `Pl011Uart<BASE>` (`UART0`) și `MiniUart<BASE>` (`UART1`) |
 | **`ClockSource`** | Ceas monoton pe 64 de biți (`frequency_hz`, `now_ticks`, `now_micros`, `spin_delay_micros`). | `SystemTimer<BASE>` (`1 MHz`, citire sigură la depășire `CHI:CLO`) |
 | **`FramebufferDevice`** | Afișare video cu dublu tampon (`init`, `info`, `buffer_mut`, `pixels_u32_mut`, `present`). | `Bcm283xFramebuffer<BASE>` (`1024×768×32bpp`, `virtual_height=1536`) |
-| **`BlockDevice`** | Stocare pe sectoare LBA de 512 B (`init`, `block_size`, `block_count`, `read_blocks`, `write_blocks`). | `Bcm283xEmmc<BASE>` (Arasan SDHCI/EMMC, SDSC și SDHC/SDXC) |
+| **`BlockDevice`** | Stocare pe sectoare LBA de 512 B (`init`, `block_size`, `block_count`, `read_blocks`, `write_blocks`, `sync`). | `Bcm283xEmmc<BASE>` (Arasan SDHCI/EMMC, SDSC și SDHC/SDXC) |
 | **`RngSource`** | Sursă criptografică de entropie (`RngCore + CryptoRng`: `init`, `try_next_u32`, `fill_entropy`). | `Bcm283xRng<BASE>` (HRNG hardware + CSPRNG ChaCha20 cu 20 runde) |
-| **`GpioDevice`** | Direcție și nivel logic pini (`set_mode`, `write`, `read` cu `PinMode`, `PinLevel`). | `Bcm283xGpio<BASE>` (`GPFSELn`/`GPSETn`/`GPCLRn`/`GPLEVn`) |
+| **`GpioDevice`** | Pini digitali, PWM servo/audio 50 Hz și I2C1 (`set_mode`, `write`, `read`, `Bcm283xI2c1`). | `Bcm283xGpio<BASE>` (`GPFSELn`/`GPSETn`/`GPCLRn`/`GPLEVn`) |
 | **`NetDevice`** | Transmisie/recepție cadre Ethernet L2 (`init`, `mac_address`, `mtu`, `link_state`, `transmit`, `receive`). | `SlipNetDevice<MiniUart>` (SLIP RFC 1055 + portal virtual L2) |
 
 Observați o alegere arhitecturală deliberată: **în `klastos-hal` nu există un controler global de întreruperi asincrone.** Întreruperile hardware rămân mascate la nivelul procesorului (`cpsid if` pe ARMv6; `msr daifset, #0xf` pe AArch64), în timp ce planificatorul cooperativ interoghează neblocant cozile FIFO hardware la intervale sub-milisecundă. Această decizie elimină complet erorile de reentranță ISR, menținând o rată constantă de `40 FPS` în compozitorul grafic și comunicație rapidă la `115.200 baud`.
@@ -97,7 +97,7 @@ La pornire, `kmain` lansează **șapte actori fundamentali de sistem** (`ActorId
              +-------------------------------------------------------+
              |          CompositorActor ("compositor", #5)           |
              |  KlastWM Tiling/Monocle + Dublu-Buffer VideoCore IV   |
-             |  Scurtături Globale: Ctrl+T (Layout), Ctrl+N (Focus)  |
+             |  Alt+Enter/Tab/M/Q, Ctrl+T/N, Bun-Venit & Oprire Sig. |
              +----+----------------------+----------------------+----+
                   | SerialRx (focus)     | SubmitDrawList       | SerialRx (focus)
                   v                      | / CreateWindow       v
@@ -105,7 +105,7 @@ La pornire, `kmain` lansează **șapte actori fundamentali de sistem** (`ActorId
      | ShellActor ("shell",#6)|----------+         | Actori Grafici / Aplicații  |
      | CLI, Paginator, TUI    |                    | - KlastEditActor ("edit")   |
      +--+----+----+----+---+--+                    | - KlastBrowserActor("klast")|
-        |    |    |    |   |                       | - DemoMonitorActor          |
+        |    |    |    |   |                       | - ArcadeActor ("arcade")    |
         |    |    |    |   +---- spawn ----------->| - ScriptActor ("script")    |
         |    |    |    |                           +------+---------------+------+
         |    |    |    |                                  |               |
@@ -132,5 +132,5 @@ La pornire, `kmain` lansează **șapte actori fundamentali de sistem** (`ActorId
 
 1. **Cutii poștale mărginite (`DEFAULT_INBOX_CAPACITY = 256`):** Niciun actor producător nu poate epuiza memoria *heap* de 16 MiB inundând un consumator mai lent; `ctx.send(target, msg)` returnează `Err(SendError::InboxFull(target))` când coada este plină.
 2. **Comasarea pe loc a mesajelor `Tick`:** Dacă un actor are deja un `Message::Tick` neprelucrat la coada cutiei sale poștale când expiră următoarea perioadă de `25 ms`, planificatorul actualizează `now_ticks` pe loc în loc să acumuleze bătăi vechi.
-3. **Prioritate pentru mesajele urgente de control (`is_urgent_control()`):** `Message::TerminateActor` (`kill <id>`) și `Message::ScriptInterrupt` (`Ctrl+C`) sunt inserate direct în **fruntea** cutiei poștale, garantând oprirea imediată a oricărui script. Dacă inbox-ul este deja plin, mesajul urgent elimină cel mai vechi mesaj din coadă (`pop_back` + `push_front`), deci semnalele de control nu sunt niciodată pierdute — cu prețul pierderii unui mesaj de date vechi.
+3. **Prioritate pentru mesajele urgente de control (`is_urgent_control()`):** `Message::TerminateActor` (`kill <id>`), `Message::ScriptInterrupt` (`Ctrl+C`) și `Message::SystemControl(SystemCmd::PrepareShutdown)` (`shutdown`) sunt inserate direct în **fruntea** cutiei poștale, garantând oprirea imediată a oricărui script sau joc. Dacă inbox-ul este deja plin, mesajul urgent elimină cel mai vechi mesaj din coadă (`pop_back` + `push_front`), deci semnalele de control nu sunt niciodată pierdute — cu prețul pierderii unui mesaj de date vechi.
 4. **Secvențierea asincronă la pornire (`ActorLifecycleState`):** Actorii hardware care depind de fișiere binare externe — precum `WifiBootstrapActor` (`"wifi-fw"`) — pornesc în starea `WaitingForFirmware` (`FW_WT`), primesc blob-urile `/firmware/brcmfmac4343*.{bin,txt}` de la `StorageActor` în calupuri de `2.048` octeți fără a bloca terminalul sau ecranul, verifică suma de control CRC-32 IEEE 802.3 și trec apoi în starea `Ready` (`READY`).

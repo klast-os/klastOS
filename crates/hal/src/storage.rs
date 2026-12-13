@@ -30,4 +30,9 @@ pub trait BlockDevice {
     ///
     /// `buf.len()` must be a non-zero multiple of [`Self::block_size`].
     fn write_blocks(&mut self, start_lba: u64, buf: &[u8]) -> Result<(), HalError>;
+
+    /// Flushes any controller write buffers and waits until all pending physical flash writes settle.
+    fn sync(&mut self) -> Result<(), HalError> {
+        Ok(())
+    }
 }

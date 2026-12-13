@@ -247,7 +247,7 @@ pub extern "C" fn kmain(_dtb_ptr: usize, _x1: usize, _x2: usize, _x3: usize) -> 
         "NetActor (smoltcp + TLS 1.3) ready",
     );
 
-    let _gpio_id = scheduler.spawn_with(|| Box::new(GpioActor::new(BoardGpio::new(), true)));
+    let gpio_id = scheduler.spawn_with(|| Box::new(GpioActor::new(BoardGpio::new(), true)));
     present_boot_splash_step(
         &mut fb,
         fb_online,
@@ -264,6 +264,7 @@ pub extern "C" fn kmain(_dtb_ptr: usize, _x1: usize, _x2: usize, _x3: usize) -> 
     scheduler.subscribe_ticks(compositor_id);
     scheduler.subscribe_ticks(net_id);
     scheduler.subscribe_ticks(storage_id);
+    scheduler.subscribe_ticks(gpio_id);
     scheduler.subscribe_ticks(shell_id);
 
     let _ = shell_id;
@@ -272,6 +273,10 @@ pub extern "C" fn kmain(_dtb_ptr: usize, _x1: usize, _x2: usize, _x3: usize) -> 
     loop {
         let did_work =
             scheduler.poll_io_and_step(&mut uart, &clock, compositor_id, Some(telemetry_id));
+        if scheduler.is_halted() {
+            uart.flush();
+            cpu::park_for_poweroff();
+        }
         if !did_work {
             cpu::idle_hint();
         }

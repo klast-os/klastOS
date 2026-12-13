@@ -53,6 +53,7 @@ pub struct Scheduler {
     spawns_scratch: Vec<(Box<dyn Actor>, bool)>,
     last_periodic_tick_us: u64,
     periodic_tick_interval_us: u64,
+    halted: bool,
 }
 
 impl Default for Scheduler {
@@ -78,7 +79,14 @@ impl Scheduler {
             spawns_scratch: Vec::with_capacity(4),
             last_periodic_tick_us: 0,
             periodic_tick_interval_us: DEFAULT_TICK_INTERVAL_US,
+            halted: false,
         }
+    }
+
+    /// Returns `true` once an orderly system `shutdown` / `poweroff` sequence has completed
+    /// and requested CPU parking via [`Context::request_system_halt`].
+    pub const fn is_halted(&self) -> bool {
+        self.halted
     }
 
     /// Registers a new isolated actor with default inbox capacity and enqueues [`Message::Bootstrap`].
@@ -193,6 +201,9 @@ impl Scheduler {
     ///
     /// Returns `true` if a message was dispatched, or `false` if every actor inbox is empty.
     pub fn step_once(&mut self, clock: &dyn ClockSource) -> bool {
+        if self.halted {
+            return false;
+        }
         let count = self.actors.len();
         if count == 0 {
             return false;
@@ -237,7 +248,7 @@ impl Scheduler {
         let clock_hz = clock.frequency_hz();
 
         let heap_before = heap_stats().used_bytes;
-        let (request_stats, exit_self) = {
+        let (request_stats, exit_self, request_halt) = {
             let mut ctx = Context::new(
                 self_id,
                 self_name,
@@ -249,7 +260,7 @@ impl Scheduler {
                 &mut self.spawns_scratch,
             );
             self.actors[idx].actor.handle(msg, &mut ctx);
-            (ctx.request_stats, ctx.exit_self)
+            (ctx.request_stats, ctx.exit_self, ctx.request_halt)
         };
         let heap_after = heap_stats().used_bytes;
         let delta_heap = (heap_after as isize) - (heap_before as isize);
@@ -324,6 +335,10 @@ impl Scheduler {
             }
         }
 
+        if request_halt {
+            self.halted = true;
+        }
+
         true
     }
 
@@ -353,42 +368,44 @@ impl Scheduler {
     ) -> bool {
         let mut did_work = false;
 
-        // 1. Drain incoming serial bytes into ShellActor's typed inbox.
-        for _ in 0..MAX_SERIAL_BYTES_PER_PUMP {
-            let Some(byte) = uart.try_read_byte() else {
-                break;
-            };
-            let _ = self.post(shell_actor, Message::SerialRx(byte));
-            did_work = true;
-        }
-
-        // 2. Emit periodic 40 FPS Tick impulse for TelemetryActor and Compositor/Demo subscribers.
-        let now_us = clock.now_micros();
-        if now_us.wrapping_sub(self.last_periodic_tick_us) >= self.periodic_tick_interval_us {
-            self.last_periodic_tick_us = now_us;
-            let tick_msg = Message::Tick {
-                now_ticks: clock.now_ticks(),
-                clock_hz: clock.frequency_hz(),
-            };
-            if let Some(telemetry_id) = telemetry_actor
-                && !self.tick_subscribers.contains(&telemetry_id)
-            {
-                let _ = self.post(telemetry_id, tick_msg.clone());
+        if !self.halted {
+            // 1. Drain incoming serial bytes into ShellActor/CompositorActor's typed inbox.
+            for _ in 0..MAX_SERIAL_BYTES_PER_PUMP {
+                let Some(byte) = uart.try_read_byte() else {
+                    break;
+                };
+                let _ = self.post(shell_actor, Message::SerialRx(byte));
                 did_work = true;
             }
-            for idx in 0..self.tick_subscribers.len() {
-                let sub_id = self.tick_subscribers[idx];
-                let _ = self.post(sub_id, tick_msg.clone());
+
+            // 2. Emit periodic 40 FPS Tick impulse for TelemetryActor and Compositor/Demo subscribers.
+            let now_us = clock.now_micros();
+            if now_us.wrapping_sub(self.last_periodic_tick_us) >= self.periodic_tick_interval_us {
+                self.last_periodic_tick_us = now_us;
+                let tick_msg = Message::Tick {
+                    now_ticks: clock.now_ticks(),
+                    clock_hz: clock.frequency_hz(),
+                };
+                if let Some(telemetry_id) = telemetry_actor
+                    && !self.tick_subscribers.contains(&telemetry_id)
+                {
+                    let _ = self.post(telemetry_id, tick_msg.clone());
+                    did_work = true;
+                }
+                for idx in 0..self.tick_subscribers.len() {
+                    let sub_id = self.tick_subscribers[idx];
+                    let _ = self.post(sub_id, tick_msg.clone());
+                    did_work = true;
+                }
+            }
+
+            // 3. Dispatch cooperative actor messages.
+            if self.run_until_quiescent(clock, MAX_TURNS_PER_PUMP) > 0 {
                 did_work = true;
             }
         }
 
-        // 3. Dispatch cooperative actor messages.
-        if self.run_until_quiescent(clock, MAX_TURNS_PER_PUMP) > 0 {
-            did_work = true;
-        }
-
-        // 4. Flush outbound console chunks produced by actors.
+        // 4. Flush outbound console chunks produced by actors (including final shutdown notices).
         while let Some(text) = self.pop_console_output() {
             uart.write_str_crlf(&text);
             did_work = true;

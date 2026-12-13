@@ -29,6 +29,7 @@
 
 extern crate alloc;
 
+pub mod arcade;
 pub mod browser;
 pub mod compositor;
 pub mod demo;
@@ -43,27 +44,35 @@ pub mod slip;
 pub mod storage;
 pub mod telemetry;
 
+pub use arcade::{ArcadeActor, ArcadeGameKind, ArcadeRng, HIGHSCORES_PATH, HighScoreTable};
 pub use browser::{
     BROWSER_ACTOR_NAME, DEFAULT_START_TARGET, DomNode, KlastBrowserActor, ParsedDocument,
     parse_html_to_dom, parse_markdown_to_dom, render_dom_to_markdown, resolve_href, rewrite_url,
 };
-pub use compositor::{COMPOSITOR_ACTOR_NAME, CompositorActor, present_boot_splash_step};
+pub use compositor::{
+    COMPOSITOR_ACTOR_NAME, CompositorActor, SAFE_POWEROFF_MESSAGE, format_welcome_guide_card,
+    present_boot_splash_step,
+};
 pub use demo::{DEMO_ACTOR_NAME, DemoMonitorActor};
 pub use editor::{EDITOR_ACTOR_NAME, KlastEditActor};
 pub use firmware::{
     Cyw43FirmwareProfile, FW_BCM43430_BIN, FW_BCM43430_TXT, FW_BCM43436_BIN, FW_BCM43436_TXT,
     FirmwareSequencer, LoadedFirmwareBlob, WIFI_FIRMWARE_ACTOR_NAME, WifiBootstrapActor,
 };
-pub use gpio::{GPIO_ACTOR_NAME, GpioActor, USER_SAFE_GPIO_PINS, validate_user_gpio_pin};
+pub use gpio::{
+    GPIO_ACTOR_NAME, GpioActor, USER_SAFE_GPIO_PINS, USER_SERVO_PWM_PINS, USER_TONE_PWM_PINS,
+    freq_to_note_name, validate_servo_pwm_pin, validate_tone_pwm_pin, validate_user_gpio_pin,
+};
 pub use http::{
     ActorHttpClient, HttpClient, HttpClientError, NET_ACTOR_NAME, ParsedUrl,
     parse_http_response, render_body_as_plain_text,
 };
 pub use net::{KlastEpochClock, KlastTlsTimeValidator, NetActor, format_unix_utc};
 pub use script::{REPL_ACTOR_NAME, SCRIPT_ACTOR_NAME, ScriptActor};
-pub use shell::{SHELL_ACTOR_NAME, ShellActor};
+pub use shell::{SECONDARY_SHELL_ACTOR_NAME, SHELL_ACTOR_NAME, ShellActor};
 pub use slip::SlipNetDevice;
 pub use storage::{
-    BLOB_CHUNK_BYTES, FatWallClock, MAX_BLOB_SIZE_BYTES, STORAGE_ACTOR_NAME, StorageActor,
+    BLOB_CHUNK_BYTES, FIRST_BOOT_MARKER_PATH, FatWallClock, MAX_BLOB_SIZE_BYTES,
+    STORAGE_ACTOR_NAME, StorageActor,
 };
 pub use telemetry::{TELEMETRY_ACTOR_NAME, TelemetryActor};

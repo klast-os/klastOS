@@ -59,21 +59,28 @@ KlastOS achieves a crisp, tear-free `1024 × 768` (`32 bpp`) graphical workspace
 
 All keyboard bytes (`Message::SerialRx(u8)` from UART0 or USB HID keyboard translation) enter **`CompositorActor`** first. `CompositorActor` checks for global window-management chords before forwarding remaining bytes exclusively to the **currently focused window's owner actor**:
 
-| Active Binding (`v0.1.0`) | CLI Equivalent | Desktop / USB HID Alias Convention | Action |
+| Active Binding (`v0.1.0`) | Serial / Escape Encoding | CLI Equivalent | Action |
 | :--- | :--- | :--- | :--- |
-| **`Ctrl+T`** (`0x14`) | `wm layout toggle` | `Alt+M` *(ESC+`m`)* | Toggles between **Master-Stack Tiling** (`[]=`) and **Monocle** (`[M]`) layouts. |
-| **`Ctrl+N`** (`0x0E`) | `wm focus next` | `Alt+Tab` | Cycles keyboard focus to the next open window and raises it in Monocle mode. |
-| — | `wm focus <id>` | `Alt+Enter` *(promote/focus)* | Focuses a specific `WindowId` (e.g., `wm focus 1` returns to primary shell). |
-| **`q`** / **`Ctrl+Q`** *(in app)* | `wm close <id>` | `Alt+Q` | Closes window `<id>` (`WindowId(1)` primary shell is protected against accidental closure). |
-| — | `wm splash` / `splash` | — | Re-displays the centered `256 × 256` Mochi Midnight Boot Splash overlay until next keypress. |
+| **`Alt+Enter`** | `ESC` + `CR` (`0x1B 0x0D`) | `wm term` | Spawns a new tiled secondary `ShellActor` terminal window (`shell-2..N`). |
+| **`Alt+Tab`** or **`Ctrl+N`** | `ESC` + `Tab` / `0x0E` | `wm focus next` | Cycles keyboard focus to the next open window and raises it in Monocle mode. |
+| **`Alt+M`** or **`Ctrl+T`** | `ESC` + `m` / `0x14` | `wm layout toggle` | Toggles between **Master-Stack Tiling** (`[]=`) and **Monocle** (`[M]`) layouts. |
+| **`Alt+Q`** | `ESC` + `q` (`0x1B 0x71`) | `wm close <id>` | Closes the focused window (`WindowId(1)` primary shell is protected against accidental closure). |
+| **`Alt+Shift+Q`** or **`Ctrl+Alt+Del`** | `ESC` + `Q` / `ESC[3;7~` | `shutdown` / `poweroff` | Broadcasts `PrepareShutdown`, flushes FAT32 via `FlushAndSync`, and shows Mochi safe-unplug screen. |
+| **`Enter` / `Space` / `Esc`** *(modal)* | `0x0D` / `0x20` / `0x1B` | `welcome` / `guide` | Dismisses the **Welcome & Quick-Start Guide** modal (writing `/.welcomed` on first boot). |
+| — | — | `wm focus <id>` / `splash` | Focuses a specific `WindowId` directly / re-displays the `256 × 256` Mochi boot splash overlay. |
 
-> **Why `Ctrl+T` and `Ctrl+N` Are Primary in `v0.1.0`:** Over raw 3-wire serial UART links (such as `make run` in macOS Terminal, `picocom`, or `minicom`), host terminal emulators frequently intercept `Alt+Tab` or `Alt+Enter` at the host OS level before bytes ever reach the serial wire. Single-byte ASCII control chords (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`) work reliably across every serial cable, SSH session, QEMU console, and direct USB HID keyboard alike.
+> **Dual `Alt+...` and `Ctrl+...` Shortcut Support:** `CompositorActor` decodes both standard desktop `Alt+...` chords (emitted natively by USB HID keyboard adapters and terminal `ESC`-prefix sequences within a `40 ms` disambiguation window) and single-byte ASCII control chords (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). This guarantees effortless window management even when a host OS terminal emulator intercepts `Alt+Tab` locally before bytes reach a 3-wire serial UART cable.
+
+### First-Boot Welcome Modal & Safe Power-Off Screen
+
+- **First-Boot Welcome & Quick-Start Guide (`/.welcomed`):** On initial boot (whenever `/.welcomed` is absent on the FAT32 volume) or whenever the user runs `welcome` / `guide` (`WmAction::ShowWelcomeGuide`), `CompositorActor` renders a centered, high-contrast **`584 × 370 px`** cheat-sheet modal—sized to fit comfortably inside `640 × 480`, `800 × 600`, and `1024 × 768` framebuffers alike—summarizing `KlastWM` navigation, essential CLI commands, and safe power-off. Pressing `Enter`, `Space`, or `Esc` closes the overlay, persists `/.welcomed` via `StorageActor`, and restores keyboard focus to the active terminal.
+- **Safe Power-Off Confirmation Screen (`WmAction::InitiateShutdown`):** Once `StorageActor` confirms `StorageEvent::Flushed` after `ShutdownSyncBarrier` drains in-flight state, `CompositorActor` clears the display to `#0D1117`, renders the Mochi mascot badge, and presents *"SD card synced. It is now safe to unplug your Raspberry Pi."* right before the CPU parks in `wfi`/`wfe`.
 
 ---
 
 ## 4.4 User Guide: `KlastEdit` Modal Text & Code Editor
 
-Launched via **`edit <filepath>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, actor name `"edit"`) combines **Vi-style modal keyboard speed** with **Rob Pike's Plan 9 *Acme* command tag bar**, running in pure `#![no_std]` Rust with line numbers, dirty-buffer protection, and direct FAT32 persistence via `StorageActor`.
+Launched via **`edit <filepath>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, actor name `"klastedit"`) combines **Vi-style modal keyboard speed** with **Rob Pike's Plan 9 *Acme* command tag bar**, running in pure `#![no_std]` Rust with line numbers, dirty-buffer protection, and direct FAT32 persistence via `StorageActor`.
 
 ### The Four Editor Modes
 

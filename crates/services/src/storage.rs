@@ -31,6 +31,13 @@ use crate::net::KlastEpochClock;
 /// Canonical directory name registered by [`StorageActor`].
 pub const STORAGE_ACTOR_NAME: &str = "storage";
 
+/// Root FAT32 marker file written once the user dismisses the First-Boot Welcome & Quick-Start Guide.
+pub const FIRST_BOOT_MARKER_PATH: &str = "/.welcomed";
+
+/// Dedicated 8.3 short-filename extension used to persist Unix-style leading-dot marker files
+/// (such as `/.welcomed` -> `WELCOMED.KDF`) deterministically across cold FAT32 reboots.
+const DOTFILE_SFN_EXT: &str = "KDF";
+
 /// Maximum file payload read into a single [`StorageEvent::FileData`] message (512 KiB).
 const MAX_READ_FILE_BYTES: usize = 512 * 1024;
 
@@ -124,6 +131,10 @@ impl<B: HalBlockDevice> HalSdmmcAdapter<B> {
             },
             total_blocks * (DEFAULT_BLOCK_SIZE as u64),
         ))
+    }
+
+    fn sync(&self) -> Result<(), HalError> {
+        self.dev.borrow_mut().sync()
     }
 }
 
@@ -308,6 +319,12 @@ impl<B: HalBlockDevice> StorageActor<B> {
     }
 
     fn format_sfn_lower(sfn: &ShortFileName) -> String {
+        if sfn.extension() == DOTFILE_SFN_EXT.as_bytes()
+            && let Ok(base) = core::str::from_utf8(sfn.base_name())
+            && !base.is_empty()
+        {
+            return format!(".{}", base.to_ascii_lowercase());
+        }
         Self::format_sfn_upper(sfn).to_ascii_lowercase()
     }
 
@@ -519,7 +536,28 @@ impl<B: HalBlockDevice> StorageActor<B> {
             return Ok(sfn);
         }
 
-        let trimmed = requested_name.trim().trim_start_matches('.');
+        // Persist leading-dot marker files (e.g. `.welcomed` -> `WELCOMED.KDF`) deterministically
+        // across cold reboots on 8.3 FAT32 directory entries.
+        let raw_trimmed = requested_name.trim();
+        if let Some(dot_stem) = raw_trimmed.strip_prefix('.')
+            && !dot_stem.is_empty()
+            && dot_stem.len() <= 8
+            && !dot_stem.contains('.')
+            && dot_stem
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
+        {
+            let candidate = format!("{}.{DOTFILE_SFN_EXT}", dot_stem.to_ascii_uppercase());
+            if !existing_sfns
+                .iter()
+                .any(|s| s.eq_ignore_ascii_case(&candidate))
+                && let Ok(sfn) = ShortFileName::create_from_str(&candidate)
+            {
+                return Ok(sfn);
+            }
+        }
+
+        let trimmed = raw_trimmed.trim_start_matches('.');
         if trimmed.is_empty() {
             return Err(String::from("filename cannot be empty"));
         }
@@ -1015,6 +1053,24 @@ impl<B: HalBlockDevice> StorageActor<B> {
                 path,
                 message: String::from("internal: ReadBlob is handled by streaming state machine"),
             },
+
+            StorageCmd::FlushAndSync => {
+                self.pending_blobs.clear();
+                self.abort_active_blob();
+                let Some(m) = &mut self.mounted else {
+                    return StorageEvent::Flushed {
+                        message: String::from("SD/FAT32 volume unmounted (no dirty blocks)"),
+                    };
+                };
+                match m.mgr.device().sync() {
+                    Ok(()) => StorageEvent::Flushed {
+                        message: String::from("FAT32 volume and SD/EMMC controller synced"),
+                    },
+                    Err(e) => StorageEvent::Error {
+                        message: format!("SD/EMMC sync error: {e}"),
+                    },
+                }
+            }
         }
     }
 

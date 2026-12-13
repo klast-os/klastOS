@@ -4,13 +4,14 @@
 """
 Compiles the English (`docs/os-manual/en/`) and Romanian (`docs/os-manual/ro/`)
 KlastOS System Architecture & User Manual (Volume I) into Blurb-compliant
-5 x 8 in (127 x 203.2 mm) Typst book manuscripts (`dist/print/build/os-manual-{en,ro}.typ`)
+6 x 9 in (152.4 x 228.6 mm) Typst book manuscripts (`dist/print/build/os-manual-{en,ro}.typ`)
 and inverted `#0D1117` / `#F0F6FC` dark charcoal Front Cover Typst files
 (`dist/print/build/os-cover-front-{en,ro}.typ`).
 """
 
 from __future__ import annotations
 
+import argparse
 import re
 import shutil
 from pathlib import Path
@@ -160,7 +161,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                         for c in padded:
                             body_cells.append(f"[{md_inline_to_typst(c)}]")
                     body_joined = ",\n    ".join(body_cells)
-                    font_sz = "7.3pt" if ncols >= 4 else "8.1pt"
+                    font_sz = "7.8pt" if ncols >= 4 else "8.5pt"
                     typ_blocks.append(
                         f"#os_table(columns: {col_spec}, font_size: {font_sz}, header: ({hdr_cells},),\n    {body_joined}\n)\n"
                     )
@@ -290,9 +291,25 @@ def convert_os_chapters_to_typst(lang: str) -> str:
     return "\n".join(typ_blocks)
 
 
-def build_os_interior_typst(lang: str) -> str:
+def build_os_interior_typst(lang: str, wireo: bool = False) -> str:
     body_markup = convert_os_chapters_to_typst(lang)
     lang_iso = "en" if lang == "en" else "ro"
+    body_fill = "black" if wireo else "luma(14)"
+    code_fill = "black" if wireo else "luma(15)"
+    if wireo:
+        trim_spec_en = "*Trim Specification:* Blurb Wire-O Softcover 6 × 9 in (152.4 × 228.6 mm), 22 mm Punch-Safe Gutter \\\\"
+        trim_spec_ro = "*Format tipar:* Blurb Wire-O Softcover 6 × 9 in (152.4 × 228.6 mm), Margine Spirală 22 mm \\\\"
+        margin_block = """    inside: 22mm,
+    outside: 14.5mm,
+    top: 15.5mm,
+    bottom: 15.5mm,"""
+    else:
+        trim_spec_en = "*Trim Specification:* Blurb Trade Book 6 × 9 in (152.4 × 228.6 mm), Asymmetric Duplex Margins \\\\"
+        trim_spec_ro = "*Format tipar:* Blurb Trade Book 6 × 9 in (152.4 × 228.6 mm), Margini Oglindă Duplex \\\\"
+        margin_block = """    inside: 20mm,
+    outside: 15mm,
+    top: 16mm,
+    bottom: 16mm,"""
 
     if lang == "en":
         vol_tag = "VOLUME I  •  SYSTEM ARCHITECTURE & TECHNICAL REFERENCE"
@@ -310,7 +327,7 @@ def build_os_interior_typst(lang: str) -> str:
 #v(2.5mm)
 #text(size: 8.2pt)[
   *First Print Edition* — Companion Volume to *Discovering Programming with KlastScript & Mochi* \\
-  *Trim Specification:* Blurb Trade Book 5 × 8 in (127 × 203.2 mm), Asymmetric Duplex Margins \\
+  """ + trim_spec_en + """
   *Target Architectures:* ARMv6 (`BCM2835`), AArch64 (`BCM2837`), and RISC-V (`RV64GC`)
 ]
 
@@ -360,7 +377,7 @@ def build_os_interior_typst(lang: str) -> str:
 #v(2.5mm)
 #text(size: 8.2pt)[
   *Prima ediție tipărită* — Volum pereche cu *Descoperă Programarea cu KlastScript și Mochi* \\
-  *Format tipar:* Blurb Trade Book 5 × 8 in (127 × 203.2 mm), Margini Oglindă Duplex \\
+  """ + trim_spec_ro + """
   *Arhitecturi țintă:* ARMv6 (`BCM2835`), AArch64 (`BCM2837`) și RISC-V (`RV64GC`)
 ]
 
@@ -395,8 +412,92 @@ def build_os_interior_typst(lang: str) -> str:
 ]
 """
 
-    return f"""// Auto-generated Blurb 5x8 in (127 x 203.2 mm) Volume I Technical Reference Manuscript
-// Edition: {lang_iso.upper()}
+    if lang == "en":
+        lab_notes_title = "Lab Notes & Breadboard Sketches"
+        lab_proj_lbl = "Subsystem / Circuit:"
+        lab_date_lbl = "Date:"
+        lab_grid_lbl = "Actor Topology, MMIO Register & GPIO Breadboard Sketch Grid"
+        lab_obs_lbl = "Engineering Notes, Pin Mapping & Protocol Logs:"
+        lab_footer_lbl = "Mochi's Systems & Hardware Lab Sketchbook"
+    else:
+        lab_notes_title = "Notițe de Laborator și Scheme"
+        lab_proj_lbl = "Subsistem / Circuit:"
+        lab_date_lbl = "Data:"
+        lab_grid_lbl = "Grilă Topologie Actori, Registre MMIO și Breadboard GPIO"
+        lab_obs_lbl = "Notițe de Inginerie, Mapare Pini și Protocoale:"
+        lab_footer_lbl = "Caietul de Sistem și Laborator Hardware Mochi"
+
+    if wireo:
+        padding_section = f"""// ============================================================================
+// BLURB 6x9 WIRE-O PADDING (ENSURE >= 72 PAGES & EVEN PAGE COUNT)
+// ============================================================================
+#let wireo_lab_notes_page() = {{
+  pagebreak()
+  [#metadata("lab-notes-marker") <lab-notes-pg>]
+  set par(justify: false)
+  block(width: 100%, breakable: false)[
+    #grid(
+      columns: (1fr, auto),
+      align: (left + bottom, right + bottom),
+      [#text(size: 10.2pt, weight: "bold", fill: black)[{escape_typst_str(lab_notes_title)}]],
+      [#text(size: 7.5pt, fill: luma(60))[*{escape_typst_str(lab_proj_lbl)}* #box(width: 23mm, stroke: (bottom: 0.45pt + luma(120)))[] #h(2mm) *{escape_typst_str(lab_date_lbl)}* #box(width: 15mm, stroke: (bottom: 0.45pt + luma(120)))[]]],
+    )
+    #v(1.6mm)
+    #text(size: 7.5pt, style: "italic", fill: luma(75))[{escape_typst_str(lab_grid_lbl)}]
+    #v(1.4mm)
+    #box(width: 100%, height: 98mm, stroke: 0.55pt + luma(145), radius: 2.2pt, inset: 3.2mm, fill: white)[
+      #grid(
+        columns: (1fr,) * 18,
+        rows: (1fr,) * 16,
+        ..range(18 * 16).map(_ => align(center + horizon)[#circle(radius: 0.38pt, fill: luma(160))])
+      )
+    ]
+    #v(3.0mm)
+    #text(size: 7.9pt, weight: "bold", fill: luma(35))[{escape_typst_str(lab_obs_lbl)}]
+    #v(6.5mm)
+    #stack(
+      dir: ttb,
+      spacing: 7.4mm,
+      ..range(7).map(_ => line(length: 100%, stroke: 0.4pt + luma(175))),
+    )
+  ]
+}}
+
+#metadata("end-of-content") <end-of-content>
+#context {{
+  let cur_pg = locate(<end-of-content>).page()
+  let target_pg = if cur_pg < 72 {{
+    72
+  }} else if calc.odd(cur_pg) {{
+    cur_pg + 1
+  }} else {{
+    cur_pg
+  }}
+  let needed = target_pg - cur_pg
+  for _ in range(needed) {{
+    wireo_lab_notes_page()
+  }}
+}}
+"""
+    else:
+        padding_section = """// ============================================================================
+// BLURB 6x9 SIGNATURE PADDING (ENSURE TOTAL PAGE COUNT IS DIVISIBLE BY 6)
+// ============================================================================
+#metadata("end-of-content") <end-of-content>
+#context {
+  let cur_pg = locate(<end-of-content>).page()
+  let rem = calc.rem(cur_pg, 6)
+  if rem != 0 {
+    let needed = 6 - rem
+    for _ in range(needed) {
+      notes_grid_page()
+    }
+  }
+}
+"""
+
+    return f"""// Auto-generated Blurb 6x9 in (152.4 x 228.6 mm) Volume I Technical Reference Manuscript
+// Edition: {lang_iso.upper()} ({'Wire-O Softcover' if wireo else 'Trade Paperback'})
 
 #let body_font = sys.inputs.at("body_font", default: "Helvetica Neue")
 #let book_title_str = "{escape_typst_str(running_title)}"
@@ -409,7 +510,7 @@ def build_os_interior_typst(lang: str) -> str:
 #set text(
   font: body_font,
   size: 10pt,
-  fill: luma(14),
+  fill: {body_fill},
   lang: "{lang_iso}",
   hyphenate: true,
 )
@@ -426,27 +527,25 @@ def build_os_interior_typst(lang: str) -> str:
 #let in_main_body = state("in_main_body", false)
 
 #set page(
-  width: 127mm,
-  height: 203.2mm,
+  width: 152.4mm,
+  height: 228.6mm,
   margin: (
-    inside: 18mm,
-    outside: 12mm,
-    top: 14mm,
-    bottom: 14mm,
+{margin_block}
   ),
-  header-ascent: 5mm,
-  footer-descent: 5mm,
+  header-ascent: 5.5mm,
+  footer-descent: 5.5mm,
   header: context {{
     if not in_main_body.get() {{
       return
     }}
     let pg = here().page()
+    let is_lab = query(selector(<lab-notes-pg>)).any(m => m.location().page() == pg)
     let chap_here = query(selector(heading.where(level: 1))).any(h => h.location().page() == pg)
-    if chap_here {{
+    if chap_here and not is_lab {{
       return
     }}
     let prev_chaps = query(selector(heading.where(level: 1)).before(here()))
-    let cur_chap = if prev_chaps.len() > 0 {{ prev_chaps.last().body }} else {{ [] }}
+    let cur_chap = if is_lab {{ [{escape_typst_str(lab_notes_title)}] }} else if prev_chaps.len() > 0 {{ prev_chaps.last().body }} else {{ [] }}
 
     set text(size: 7.5pt, fill: luma(95))
     if calc.even(pg) {{
@@ -462,8 +561,20 @@ def build_os_interior_typst(lang: str) -> str:
     if pg <= 2 {{
       return
     }}
+    let is_lab = query(selector(<lab-notes-pg>)).any(m => m.location().page() == pg)
     set text(size: 8.3pt, fill: luma(65), weight: "medium")
-    if calc.even(pg) {{
+    if is_lab {{
+      let mochi_badge = box()[
+        #box(baseline: 28%, image("../assets/klastos_logo_300dpi.png", height: 4.8mm))
+        #h(1.4mm)
+        #text(size: 7.3pt, style: "italic", fill: luma(78))[{escape_typst_str(lab_footer_lbl)}]
+      ]
+      if calc.even(pg) {{
+        grid(columns: (auto, 1fr, auto), align: (left + horizon, center, right + horizon), [#pg], [], mochi_badge)
+      }} else {{
+        grid(columns: (auto, 1fr, auto), align: (left + horizon, center, right + horizon), mochi_badge, [], [#pg])
+      }}
+    }} else if calc.even(pg) {{
       align(left)[#pg]
     }} else {{
       align(right)[#pg]
@@ -499,7 +610,7 @@ def build_os_interior_typst(lang: str) -> str:
     radius: (right: 2.2pt, left: 0.6pt),
     inset: (x: 2.8mm, y: 2.4mm),
     breakable: true,
-    [#set text(font: "DejaVu Sans Mono", size: 8.2pt, fill: luma(15)); #it],
+    [#set text(font: "DejaVu Sans Mono", size: 8.2pt, fill: {code_fill}); #it],
   )
 }}
 
@@ -515,7 +626,7 @@ def build_os_interior_typst(lang: str) -> str:
     below: 3.2mm,
     breakable: false,
   )[
-    #show raw: set text(font: "DejaVu Sans Mono", size: 4.85pt, fill: luma(15))
+    #show raw: set text(font: "DejaVu Sans Mono", size: 5.9pt, fill: luma(15))
     #raw(content_str, block: true, lang: "diagram")
   ]
 }}
@@ -525,10 +636,11 @@ def build_os_interior_typst(lang: str) -> str:
 #show outline.entry: set text(hyphenate: false)
 
 #show heading.where(level: 1): it => {{
+  pagebreak(weak: true)
   set par(justify: false)
   v(1mm)
   block(width: 100%, breakable: false, below: 4mm)[
-    #text(size: 14.5pt, weight: "bold", fill: luma(10))[#it.body]
+    #text(size: 15pt, weight: "bold", fill: luma(10))[#it.body]
     #v(1.6mm)
     #line(length: 100%, stroke: 1.15pt + luma(20))
   ]
@@ -612,15 +724,15 @@ def build_os_interior_typst(lang: str) -> str:
   pagebreak()
   set par(justify: false)
   block(width: 100%)[
-    #text(size: 10pt, weight: "bold", fill: luma(35))[{escape_typst_str(notes_title)}]
+    #text(size: 10.5pt, weight: "bold", fill: luma(35))[{escape_typst_str(notes_title)}]
     #v(0.8mm)
-    #text(size: 8pt, style: "italic", fill: luma(85))[{escape_typst_str(notes_hint)}]
-    #v(2.5mm)
-    #box(width: 100%, height: 152mm, stroke: 0.5pt + luma(160), radius: 2pt, inset: 3mm)[
+    #text(size: 8.3pt, style: "italic", fill: luma(85))[{escape_typst_str(notes_hint)}]
+    #v(3mm)
+    #box(width: 100%, height: 172mm, stroke: 0.5pt + luma(160), radius: 2pt, inset: 3.5mm)[
       #grid(
-        columns: (1fr,) * 16,
-        rows: (1fr,) * 24,
-        ..range(16 * 24).map(_ => align(center + horizon)[#circle(radius: 0.35pt, fill: luma(175))])
+        columns: (1fr,) * 18,
+        rows: (1fr,) * 26,
+        ..range(18 * 26).map(_ => align(center + horizon)[#circle(radius: 0.35pt, fill: luma(175))])
       )
     ]
   ]
@@ -638,11 +750,11 @@ def build_os_interior_typst(lang: str) -> str:
     #v(3mm)
     #line(length: 44mm, stroke: 0.6pt + luma(150))
     #v(6mm)
-    #text(size: 25pt, weight: "bold", tracking: 0.6pt, fill: luma(10))[{escape_typst_str(main_title)}]
-    #v(3mm)
-    #text(size: 11pt, style: "italic", fill: luma(50))[{escape_typst_str(sub_title)}]
-    #v(9mm)
-    #image("../assets/klastos_logo_300dpi.png", width: 54mm)
+    #text(size: 27pt, weight: "bold", tracking: 0.6pt, fill: luma(10))[{escape_typst_str(main_title)}]
+    #v(3.5mm)
+    #text(size: 11.5pt, style: "italic", fill: luma(50))[{escape_typst_str(sub_title)}]
+    #v(10mm)
+    #image("../assets/klastos_logo_300dpi.png", width: 62mm)
     #v(1fr)
     #box(
       fill: luma(18),
@@ -691,26 +803,15 @@ def build_os_interior_typst(lang: str) -> str:
 
 {body_markup}
 
-// ============================================================================
-// BLURB 5x8 SIGNATURE PADDING (ENSURE TOTAL PAGE COUNT IS DIVISIBLE BY 6)
-// ============================================================================
-#metadata("end-of-content") <end-of-content>
-#context {{
-  let cur_pg = locate(<end-of-content>).page()
-  let rem = calc.rem(cur_pg, 6)
-  if rem != 0 {{
-    let needed = 6 - rem
-    for _ in range(needed) {{
-      notes_grid_page()
-    }}
-  }}
-}}
+{padding_section}
 """
 
 
-def build_os_front_cover_typst(lang: str) -> str:
+def build_os_front_cover_typst(lang: str, wireo: bool = False) -> str:
     """Generates the matching Volume I inverted Dark Charcoal (`#0D1117`) Front Cover with
-    crisp `#F0F6FC` Mochi contour and 0.125 in (3.175 mm) full bleed (`133.35 x 209.55 mm`)."""
+    crisp `#F0F6FC` Mochi contour and 0.125 in (3.175 mm) full bleed (`158.75 x 234.95 mm`).
+    When `wireo=True`, shifts content toward the right outer edge (`23.2 mm` left margin =
+    `3.175 mm` bleed + `20.025 mm` Wire-O punch-hole safe zone)."""
     if lang == "en":
         kicker = "KLASTOS COMPUTING SERIES  •  VOLUME I"
         subtitle = "System Architecture, Installation\n& User Manual"
@@ -720,9 +821,19 @@ def build_os_front_cover_typst(lang: str) -> str:
 
     lang_iso = "en" if lang == "en" else "ro"
     sub_typ = escape_typst_str(subtitle).replace("\\n", " \\ ")
+    if wireo:
+        page_margin = "(left: 23.2mm, right: 13.5mm, top: 14.5mm, bottom: 14.5mm)"
+        inner_x = "6.0mm"
+        logo_w = "68mm"
+        rule_w = "64mm"
+    else:
+        page_margin = "14.5mm"
+        inner_x = "7.5mm"
+        logo_w = "74mm"
+        rule_w = "72mm"
 
     return f"""// Auto-generated Volume I Inverted Dark Charcoal (#0D1117) Front Cover w/ 0.125" Bleed
-// Canvas: 133.35 mm x 209.55 mm (5.25 in x 8.25 in = 1575 x 2475 px @ 300 DPI)
+// Canvas: 158.75 mm x 234.95 mm (6.25 in x 9.25 in = 1875 x 2775 px @ 300 DPI)
 
 #let body_font = sys.inputs.at("body_font", default: "Helvetica Neue")
 #let bg_charcoal = rgb("#0D1117")
@@ -731,9 +842,9 @@ def build_os_front_cover_typst(lang: str) -> str:
 #let rule_subtle = rgb("#3B4654")
 
 #set page(
-  width: 133.35mm,
-  height: 209.55mm,
-  margin: 12.7mm, // 3.175mm bleed + 9.525mm (>0.25in) safe zone on all 4 edges
+  width: 158.75mm,
+  height: 234.95mm,
+  margin: {page_margin},
   fill: bg_charcoal,
 )
 
@@ -743,49 +854,220 @@ def build_os_front_cover_typst(lang: str) -> str:
   lang: "{lang_iso}",
 )
 
-// Exact matching double-frame geometry pairing with Volume II's white cover
+// Exact matching double-frame geometry pairing with Volume II's warm light cover
 #box(
   width: 100%,
   height: 100%,
-  stroke: 1.4pt + fg_crisp,
-  inset: 1.6mm,
+  stroke: 1.5pt + fg_crisp,
+  inset: 1.8mm,
 )[
   #box(
     width: 100%,
     height: 100%,
-    stroke: 0.45pt + rule_subtle,
-    inset: (x: 6.5mm, y: 7.5mm),
+    stroke: 0.5pt + rule_subtle,
+    inset: (x: {inner_x}, y: 8.5mm),
   )[
     #align(center)[
-      #text(size: 7.4pt, weight: "bold", tracking: 1.3pt, fill: fg_muted)[{escape_typst_str(kicker)}]
-      #v(3.5mm)
-      #line(length: 36mm, stroke: 0.7pt + rule_subtle)
-      #v(6mm)
+      #text(size: 7.7pt, weight: "bold", tracking: 1.2pt, fill: fg_muted)[{escape_typst_str(kicker)}]
+      #v(4mm)
+      #line(length: 42mm, stroke: 0.75pt + rule_subtle)
+      #v(7mm)
 
       #set par(justify: false, leading: 0.34em)
-      #text(size: 27pt, weight: "bold", tracking: 0.8pt, fill: fg_crisp)[KlastOS]
+      #text(size: 30pt, weight: "bold", tracking: 0.9pt, fill: fg_crisp)[KlastOS]
 
-      #v(4.2mm)
+      #v(4.8mm)
       #set par(leading: 0.46em)
-      #text(size: 10.5pt, style: "italic", fill: rgb("#C9D1D9"))[
+      #text(size: 11.2pt, style: "italic", fill: rgb("#C9D1D9"))[
         {sub_typ}
       ]
 
       #v(1fr)
-      #image("../assets/klastos_logo_300dpi_darkcover.png", width: 64mm)
+      #image("../assets/klastos_logo_300dpi_darkcover.png", width: {logo_w})
       #v(1fr)
 
-      #line(length: 62mm, stroke: 0.45pt + rule_subtle)
-      #v(3.5mm)
+      #line(length: {rule_w}, stroke: 0.5pt + rule_subtle)
+      #v(4mm)
       #box(
         fill: fg_crisp,
-        radius: 2.5pt,
-        inset: (x: 4.5mm, y: 2.1mm),
+        radius: 2.8pt,
+        inset: (x: 4.5mm, y: 2.2mm),
       )[
-        #text(size: 7.9pt, weight: "bold", tracking: 0.5pt, fill: bg_charcoal)[KlastOS Technical Reference • v0.1.0 'Mochi']
+        #text(size: 8.1pt, weight: "bold", tracking: 0.4pt, fill: bg_charcoal)[KlastOS Technical Reference • v0.1.0 'Mochi']
       ]
-      #v(2.2mm)
-      #text(size: 7pt, fill: fg_muted)[CC BY-SA 4.0  •  GNU GPLv3  •  ARMv6 / AArch64 / RISC-V]
+      #v(2.5mm)
+      #text(size: 7.2pt, fill: fg_muted)[CC BY-SA 4.0  •  GNU GPLv3  •  ARMv6 / AArch64 / RISC-V]
+    ]
+  ]
+]
+"""
+
+
+def build_os_wireo_back_cover_typst(lang: str) -> str:
+    """Generates the spineless Volume I `#0D1117` Dark Charcoal Wire-O Back Cover (`6.25 x 9.25 in`
+    with `0.125 in` bleed) leaving a `23.2 mm` (`3.175 mm` bleed + `20.025 mm` safe zone) margin
+    on the RIGHT binding edge where the back cover's Wire-O holes are punched."""
+    if lang == "en":
+        kicker = "KLASTOS TECHNICAL REFERENCE  •  WIRE-O LAB EDITION"
+        headline = "A Complete Bare-Metal Microkernel & Desktop in Pure Rust."
+        blurb_p1 = (
+            "*KlastOS* is an educational bare-metal operating system written 100% in safe, freestanding "
+            "Rust without an underlying POSIX kernel or C runtime. Designed for the Raspberry Pi Zero "
+            "and Raspberry Pi 3 families, it exposes every layer of a modern computer—from MMIO registers "
+            "and FAT32 storage to cooperative Actor scheduling—in a compact, auditable codebase."
+        )
+        blurb_p2 = (
+            "Paired with the built-in *KlastScript* language, TUI/GUI canvas libraries, and native "
+            "GPIO, PWM, and I2C drivers, KlastOS turns an affordable board into an instant systems "
+            "engineering and physical computing laboratory."
+        )
+        feat_hdr = "ARCHITECTURAL HIGHLIGHTS"
+        feats = (
+            ("Cooperative Actor Microkernel", "Single-address-space actors connected over a zero-copy typed IPC bus."),
+            ("KlastWM Graphical Stack", "Master-stack tiling desktop with ShellActor, KlastEdit & KlastBrowser."),
+            ("KlastScript & Hardware HAL", "Deterministic language with GPIO, PWM servo/audio, ultrasonic & I2C OLED APIs."),
+            ("Lay-Flat Wire-O Lab Binding", "Includes 72+ pages with dedicated engineering & breadboard sketch grids."),
+        )
+        lic_hdr = "DUAL OPEN-SOURCE & OPEN-DOCUMENTATION LICENSING"
+        cc_sub = "Architecture Prose, Tables & Diagrams"
+        gpl_sub = "KlastOS Kernel, Drivers & KlastScript"
+        arch_footer = "ARMv6 (BCM2835)  •  AArch64 (BCM2837)  •  RISC-V (RV64GC)"
+    else:
+        kicker = "REFERINȚĂ TEHNICĂ KLASTOS  •  EDIȚIE WIRE-O DE LABORATOR"
+        headline = "Un Microkernel Bare-Metal și Desktop Complet în Rust Pur."
+        blurb_p1 = (
+            "*KlastOS* este un sistem de operare bare-metal educațional scris 100% în Rust fără "
+            "bibliotecă standard sau runtime C. Proiectat pentru familiile Raspberry Pi Zero și "
+            "Raspberry Pi 3, sistemul expune clar fiecare nivel al unui calculator modern — de la "
+            "registre MMIO și FAT32 până la planificarea cooperativă bazată pe Actori."
+        )
+        blurb_p2 = (
+            "Împreună cu limbajul integrat *KlastScript*, bibliotecile grafice 2D și driverele native "
+            "GPIO, PWM și I2C, KlastOS transformă o placă accesibilă într-un laborator instantaneu "
+            "de inginerie de sistem și electronică digitală."
+        )
+        feat_hdr = "REPERE ARHITECTURALE"
+        feats = (
+            ("Microkernel Cooperativ cu Actori", "Actori izolați logic conectați printr-o magistrală IPC zero-copy."),
+            ("Stivă Grafică KlastWM", "Desktop tiling master-stack cu ShellActor, KlastEdit și KlastBrowser."),
+            ("KlastScript & Drivere Hardware", "API-uri directe pentru GPIO, PWM, senzori ultrasonici și ecrane OLED I2C."),
+            ("Ediție Wire-O de Laborator", "Stă perfect deschis pe banc și include pagini de notițe și scheme."),
+        )
+        lic_hdr = "LICENȚIERE DESCHISĂ DUBLĂ — DOCUMENTAȚIE ȘI COD SURSĂ"
+        cc_sub = "Text Tehnic, Tabele și Diagrame"
+        gpl_sub = "Nucleul KlastOS, Drivere și KlastScript"
+        arch_footer = "ARMv6 (BCM2835)  •  AArch64 (BCM2837)  •  RISC-V (RV64GC)"
+
+    lang_iso = "en" if lang == "en" else "ro"
+    feat_items_typ = "\n".join(
+        f'        #block(above: 0mm, below: 2.1mm)[#text(size: 8.0pt, weight: "bold", fill: fg_crisp)[▸ {escape_typst_str(ft)}] #text(size: 7.8pt, fill: rgb("#C9D1D9"))[— {escape_typst_str(fd)}]]'
+        for ft, fd in feats
+    )
+
+    return f"""// Auto-generated Volume I Inverted Dark Charcoal (#0D1117) Wire-O Back Cover w/ 0.125" Bleed
+// Canvas: 158.75 mm x 234.95 mm (6.25 in x 9.25 in = 1875 x 2775 px @ 300 DPI)
+// Right Binding Edge Safe Zone: 23.2 mm (3.175 mm bleed + 20.025 mm Wire-O punch safe zone)
+
+#let body_font = sys.inputs.at("body_font", default: "Helvetica Neue")
+#let bg_charcoal = rgb("#0D1117")
+#let card_dark   = rgb("#161B22")
+#let fg_crisp    = rgb("#F0F6FC")
+#let fg_muted    = rgb("#9CA8B8")
+#let rule_subtle = rgb("#3B4654")
+
+#set page(
+  width: 158.75mm,
+  height: 234.95mm,
+  margin: (left: 13.5mm, right: 23.2mm, top: 14.5mm, bottom: 14.5mm),
+  fill: bg_charcoal,
+)
+
+#set text(
+  font: body_font,
+  fill: fg_crisp,
+  lang: "{lang_iso}",
+  hyphenate: false,
+)
+
+#box(
+  width: 100%,
+  height: 100%,
+  stroke: 1.5pt + fg_crisp,
+  inset: 1.8mm,
+)[
+  #box(
+    width: 100%,
+    height: 100%,
+    stroke: 0.5pt + rule_subtle,
+    inset: (x: 5.4mm, y: 6.5mm),
+  )[
+    #align(center)[
+      #text(size: 6.7pt, weight: "bold", tracking: 0.9pt, fill: fg_muted)[{escape_typst_str(kicker)}]
+    ]
+
+    #v(4.2mm)
+    #grid(
+      columns: (auto, 1fr),
+      gutter: 3.4mm,
+      align: horizon,
+      box(stroke: 0.8pt + rule_subtle, radius: 4pt, inset: 1.6mm, fill: card_dark)[
+        #image("../assets/klastos_logo_300dpi_darkcover.png", width: 14mm)
+      ],
+      [
+        #set par(leading: 0.36em)
+        #text(size: 11.4pt, weight: "bold", fill: fg_crisp)[{escape_typst_str(headline)}]
+      ],
+    )
+
+    #v(3.5mm)
+    #line(length: 100%, stroke: 0.6pt + rule_subtle)
+    #v(3.2mm)
+
+    #set par(justify: true, leading: 0.48em, spacing: 0.75em)
+    #text(size: 8.5pt, fill: rgb("#D9E1E8"))[{blurb_p1}]
+
+    #text(size: 8.5pt, fill: rgb("#D9E1E8"))[{blurb_p2}]
+
+    #v(3.6mm)
+    #set par(justify: false, leading: 0.42em)
+    #box(
+      width: 100%,
+      fill: card_dark,
+      stroke: (left: 2.2pt + fg_crisp, rest: 0.5pt + rule_subtle),
+      radius: 3pt,
+      inset: (x: 3.4mm, y: 2.8mm),
+    )[
+      #text(size: 7.2pt, weight: "bold", tracking: 0.8pt, fill: fg_muted)[{escape_typst_str(feat_hdr)}]
+      #v(2.0mm)
+{feat_items_typ}
+    ]
+
+    #v(1fr)
+    #align(center)[
+      #text(size: 6.7pt, weight: "bold", tracking: 0.7pt, fill: fg_muted)[{escape_typst_str(lic_hdr)}]
+    ]
+    #v(2.0mm)
+    #grid(
+      columns: (1fr, 1fr),
+      gutter: 2.8mm,
+      box(width: 100%, fill: card_dark, stroke: 0.65pt + fg_crisp, radius: 3pt, inset: (x: 2.5mm, y: 2.0mm))[
+        #align(center)[
+          #text(size: 8.2pt, weight: "bold", fill: fg_crisp)[CC BY-SA 4.0] \\
+          #v(0.6mm)
+          #text(size: 6.6pt, fill: fg_muted)[{escape_typst_str(cc_sub)}]
+        ]
+      ],
+      box(width: 100%, fill: fg_crisp, stroke: 0.65pt + fg_crisp, radius: 3pt, inset: (x: 2.5mm, y: 2.0mm))[
+        #align(center)[
+          #text(size: 8.2pt, weight: "bold", fill: bg_charcoal)[GNU GPLv3] \\
+          #v(0.6mm)
+          #text(size: 6.6pt, fill: rgb("#30363D"))[{escape_typst_str(gpl_sub)}]
+        ]
+      ],
+    )
+    #v(2.8mm)
+    #align(center)[
+      #text(size: 7.0pt, fill: fg_muted)[{escape_typst_str(arch_footer)}]
     ]
   ]
 ]
@@ -793,19 +1075,43 @@ def build_os_front_cover_typst(lang: str) -> str:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate Volume I OS Manual Typst book & cover files.")
+    parser.add_argument(
+        "--wireo",
+        action="store_true",
+        help="Generate Blurb 6x9 Wire-O Softcover interior (22mm gutter, >=72 even pages) & front/back covers.",
+    )
+    args = parser.parse_args()
+
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     for syn_name in ("klastscript.sublime-syntax", "klast_print.tmTheme"):
         shutil.copyfile(TYPST_SYNTAX_DIR / syn_name, BUILD_DIR / syn_name)
 
     for lang in ("en", "ro"):
-        int_typ = build_os_interior_typst(lang)
-        cov_typ = build_os_front_cover_typst(lang)
+        if args.wireo:
+            int_typ = build_os_interior_typst(lang, wireo=True)
+            fc_typ = build_os_front_cover_typst(lang, wireo=True)
+            bc_typ = build_os_wireo_back_cover_typst(lang)
 
-        int_path = BUILD_DIR / f"os-manual-{lang}.typ"
-        cov_path = BUILD_DIR / f"os-cover-front-{lang}.typ"
-        int_path.write_text(int_typ, encoding="utf-8")
-        cov_path.write_text(cov_typ, encoding="utf-8")
-        print(f"[os-typst-gen] Wrote {int_path.relative_to(REPO_ROOT)} and {cov_path.relative_to(REPO_ROOT)}")
+            int_path = BUILD_DIR / f"os-manual-{lang}-wireo.typ"
+            fc_path = BUILD_DIR / f"os-cover-front-{lang}-wireo.typ"
+            bc_path = BUILD_DIR / f"os-cover-back-{lang}-wireo.typ"
+            int_path.write_text(int_typ, encoding="utf-8")
+            fc_path.write_text(fc_typ, encoding="utf-8")
+            bc_path.write_text(bc_typ, encoding="utf-8")
+            print(
+                f"[os-typst-gen:wireo] Wrote {int_path.relative_to(REPO_ROOT)}, "
+                f"{fc_path.relative_to(REPO_ROOT)}, and {bc_path.relative_to(REPO_ROOT)}"
+            )
+        else:
+            int_typ = build_os_interior_typst(lang, wireo=False)
+            cov_typ = build_os_front_cover_typst(lang, wireo=False)
+
+            int_path = BUILD_DIR / f"os-manual-{lang}.typ"
+            cov_path = BUILD_DIR / f"os-cover-front-{lang}.typ"
+            int_path.write_text(int_typ, encoding="utf-8")
+            cov_path.write_text(cov_typ, encoding="utf-8")
+            print(f"[os-typst-gen] Wrote {int_path.relative_to(REPO_ROOT)} and {cov_path.relative_to(REPO_ROOT)}")
 
 
 if __name__ == "__main__":

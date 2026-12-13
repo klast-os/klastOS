@@ -2693,6 +2693,22 @@ impl Actor for KlastBrowserActor {
             | Message::StoragePumpBlob
             | Message::FirmwareQueryStatus { .. } => {}
 
+            Message::SystemControl(klastos_kernel::SystemCmd::PrepareShutdown) => {
+                if let Some(win_id) = self.window_id.take()
+                    && let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME)
+                {
+                    let _ = ctx.send(
+                        comp_id,
+                        Message::WmCommand {
+                            reply_to: None,
+                            action: WmAction::CloseWindow(win_id),
+                        },
+                    );
+                }
+                ctx.exit_self();
+                return;
+            }
+
             Message::TerminateActor { reply_to, reason } => {
                 if let Some(win_id) = self.window_id.take()
                     && let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME)

@@ -48,6 +48,10 @@ Spre deosebire de PC-urile clasice care pornesc prin BIOS/UEFI direct pe proceso
       |                            în timp ce inițializează EMMC, FAT32, RNG, SLIP și GPIO
       v
  6. Lansare Actori & Bucla    ---> Creează Actorii #0..#6 și intră în poll_io_and_step()
+      |
+      v
+ 7. Ghid la Prima Pornire     ---> Verifică /.welcomed prin StorageActor; dacă lipsește,
+                                   afișează fereastra Mochi Quick-Start (Enter/Space/Esc)
 ```
 
 ### Detalii esențiale ale inițializării la nivel jos
@@ -60,6 +64,9 @@ Spre deosebire de PC-urile clasice care pornesc prin BIOS/UEFI direct pe proceso
    - La compilare, scriptul `crates/gfx/build.rs` redimensionează `assets/klastos_logo.jpeg` cu filtrare Lanczos3 în `klastos_logo_256_midnight.rgb`, `klastos_logo_256.alpha` și `klastos_logo_96.alpha`. În timpul pornirii, `present_boot_splash_step` îl desenează pe Mochi centrat pe paleta *Midnight Microkernel* (`#0D1117` fundal, `#F0F6FC` contur, `#38BDF8` bară de progres) de-a lungul celor 5 etape de inițializare.
 3. **Ordinea deterministă de lansare a actorilor (`ActorId(0)..ActorId(6)`):**
    - `ActorId(0)` `TelemetryActor` (`"telemetry"`) $\rightarrow$ `ActorId(1)` `StorageActor` (`"storage"`) $\rightarrow$ `ActorId(2)` `WifiBootstrapActor` (`"wifi-fw"`) $\rightarrow$ `ActorId(3)` `NetActor` (`"net"`) $\rightarrow$ `ActorId(4)` `GpioActor` (`"gpio"`) $\rightarrow$ `ActorId(5)` `CompositorActor` (`"compositor"`) $\rightarrow$ `ActorId(6)` `ShellActor` (`"shell"`).
+4. **Fereastra de bun-venit la prima pornire și oprirea sigură (`/.welcomed` și `cpu::park_for_poweroff()`):**
+   - La pornire, `CompositorActor` trimite `StorageCmd::ReadFile { path: "/.welcomed" }` către `StorageActor`. Pe un card proaspăt pe care marcajul `/.welcomed` nu există încă, `CompositorActor` deschide automat fereastra centrată **Welcome & Quick-Start Guide** (`584 × 370 px`) cu Mochi, scurtăturile `KlastWM`, comenzile esențiale și instrucțiunile de oprire sigură. Apăsarea tastelor `Enter`, `Space` sau `Esc` închide ghidul și salvează `/.welcomed` prin `StorageActor` (ghidul poate fi redeschis oricând prin `welcome` sau `guide`).
+   - Comanda `shutdown` (sau `poweroff`, `halt`, `Alt+Shift+Q`, ori `Ctrl+Alt+Del`) declanșează o oprire coordonată: `CompositorActor` difuzează `SystemCmd::PrepareShutdown` către scripturile, jocurile, editoarele și tonurile PWM active, așteaptă golirea operațiilor prin `ShutdownSyncBarrier`, trimite `StorageCmd::FlushAndSync` (`BlockDevice::sync`) către `StorageActor`, afișează ecranul final cu Mochi (*„SD card synced. It is now safe to unplug your Raspberry Pi.”*) și parchează procesorul ARM într-o buclă `wfi`/`wfe` cu consum minim (`cpu::park_for_poweroff()`).
 
 ---
 
@@ -84,9 +91,9 @@ make fetch-firmware
 ```
 
 Comanda `make build` generează trei fișiere în rădăcina proiectului:
-- `kernel.img` (~833 KiB) — binarul ARMv6K 32-biți hard-float pentru **Raspberry Pi Zero / Zero W**.
-- `kernel8.img` (~775 KiB) — binarul AArch64 64-biți pentru **Raspberry Pi Zero 2 W / Pi 3 B+**.
-- `sd.img` (64 MiB) — imaginea MBR + FAT32 pre-populată cu `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (exemple în engleză), `/examples/ro/*.ks` (exemple în română), `/manual/*`, `/os-manual/*` și `/firmware/*`.
+- `kernel.img` (~917 KiB) — binarul ARMv6K 32-biți hard-float pentru **Raspberry Pi Zero / Zero W**.
+- `kernel8.img` (~848 KiB) — binarul AArch64 64-biți pentru **Raspberry Pi Zero 2 W / Pi 3 B+**.
+- `sd.img` (64 MiB) — imaginea MBR + FAT32 pre-populată cu `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (exemple în engleză), `/examples/ro/*.ks` (exemple în română), `/manual/*`, `/os-manual/*` și `/firmware/*` (fără `/.welcomed`, astfel încât ghidul grafic de bun-venit apare automat la prima pornire).
 
 ### Instalarea pas cu pas pe un card microSD fizic
 

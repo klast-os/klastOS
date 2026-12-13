@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 242" width="500" height="242">
+  <rect x="1" y="1" width="498" height="240" rx="7" fill="#FFFDF8" stroke="#D9A760" stroke-width="1.4"/>
+  <text x="250" y="19" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="9.5" text-anchor="middle" fill="#231C18">Conectare Proiectul 9: Senzor PIR HC-SR501, LED + Buzzer și Jurnal pe Cardul SD</text>
+  <rect x="12" y="30" width="136" height="146" rx="6" fill="#18362B" stroke="#0F241C" stroke-width="1.4"/>
+  <text x="80" y="46" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.6" text-anchor="middle" fill="#ECFDF5">Raspberry Pi GPIO</text>
+  <rect x="20" y="56" width="120" height="19" rx="3.5" fill="#0F241C" stroke="#DC2626" stroke-width="1.2"/><circle cx="30" cy="65.5" r="4" fill="#DC2626"/><text x="39" y="68.8" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.7" fill="#F8FAFC">Pin 4 5V (PIR)</text>
+  <rect x="20" y="80" width="120" height="19" rx="3.5" fill="#0F241C" stroke="#2563EB" stroke-width="1.2"/><circle cx="30" cy="89.5" r="4" fill="#2563EB"/><text x="39" y="92.8" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.7" fill="#F8FAFC">Pin 6 GND (0V)</text>
+  <rect x="20" y="104" width="120" height="19" rx="3.5" fill="#0F241C" stroke="#16A34A" stroke-width="1.2"/><circle cx="30" cy="113.5" r="4" fill="#16A34A"/><text x="39" y="116.8" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.7" fill="#F8FAFC">Pin 11 GPIO 17 PIR</text>
+  <rect x="20" y="128" width="120" height="19" rx="3.5" fill="#0F241C" stroke="#E11D48" stroke-width="1.2"/><circle cx="30" cy="137.5" r="4" fill="#E11D48"/><text x="39" y="140.8" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.7" fill="#F8FAFC">Pin 13 GPIO 27 LED</text>
+  <rect x="20" y="152" width="120" height="19" rx="3.5" fill="#0F241C" stroke="#EA580C" stroke-width="1.2"/><circle cx="30" cy="161.5" r="4" fill="#EA580C"/><text x="39" y="164.8" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.7" fill="#F8FAFC">Pin 12 GPIO 18 BUZ</text>
+
+  <!-- Center: HC-SR501 PIR Sensor Module (x=174..308, y=32..172) -->
+  <rect x="174" y="32" width="134" height="140" rx="7" fill="#DCFCE7" stroke="#15803D" stroke-width="1.4"/>
+  <text x="241" y="46" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.5" text-anchor="middle" fill="#14532D">HC-SR501 PIR</text>
+  <!-- Green PCB + White Faceted Fresnel Dome -->
+  <rect x="195" y="52" width="92" height="68" rx="5" fill="#15803D" stroke="#14532D" stroke-width="1.4"/>
+  <circle cx="241" cy="82" r="25" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.6"/>
+  <circle cx="241" cy="82" r="16" fill="none" stroke="#E2E8F0" stroke-width="1.1"/>
+  <circle cx="241" cy="82" r="7.5" fill="none" stroke="#CBD5E1" stroke-width="1.1"/>
+  <text x="241" y="116" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="6.4" text-anchor="middle" fill="#ECFDF5">Dom Alb Fresnel</text>
+  <!-- Two orange adjustment trimmers -->
+  <circle cx="205" cy="110" r="4.5" fill="#F97316" stroke="#9A3412" stroke-width="0.9"/>
+  <circle cx="277" cy="110" r="4.5" fill="#F97316" stroke="#9A3412" stroke-width="0.9"/>
+
+  <!-- Safe 3.3V Pill placed ABOVE the pin legs so zero wires ever cross it! -->
+  <rect x="182" y="124" width="118" height="15" rx="3.5" fill="#FEFCE8" stroke="#16A34A" stroke-width="0.9"/>
+  <text x="241" y="134" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="6.7" text-anchor="middle" fill="#166534">OUT = 3,3V Nativ (Sigur!)</text>
+
+  <!-- 3 PIR Pins exiting cleanly at bottom of PIR card: VCC (213), OUT 3.3V (241), GND (269) -->
+  <text x="213" y="149" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#B91C1C">VCC</text>
+  <text x="241" y="149" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#15803D">OUT</text>
+  <text x="269" y="149" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#1D4ED8">GND</text>
+  <line x1="213" y1="152" x2="213" y2="172" stroke="#64748B" stroke-width="2.6"/>
+  <line x1="241" y1="152" x2="241" y2="172" stroke="#64748B" stroke-width="2.6"/>
+  <line x1="269" y1="152" x2="269" y2="172" stroke="#64748B" stroke-width="2.6"/>
+
+  <!-- Wires from Pi to PIR routed cleanly in y=176..188 channel -->
+  <path d="M140 66 L165 66 L165 177 L213 177 L213 172" fill="none" stroke="#DC2626" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M140 114 L159 114 L159 183 L241 183 L241 172" fill="none" stroke="#16A34A" stroke-width="2.3" stroke-linecap="round"/>
+  <path d="M140 90 L153 90 L153 189 L269 189 L269 172" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Top-Right Panel: Breadboard Output Stage (x=326..488, y=32..162) -->
+  <rect x="326" y="32" width="162" height="130" rx="7" fill="#FAF6EE" stroke="#B8A992" stroke-width="1.4"/>
+  <text x="407" y="46" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.9" text-anchor="middle" fill="#9A3412">Ieșiri Alarmă pe Breadboard</text>
+  <!-- Breadboard blue '-' GND rail inside output card at y=148 -->
+  <line x1="340" y1="148" x2="472" y2="148" stroke="#2563EB" stroke-width="1.8"/>
+  <text x="479" y="151" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.5" text-anchor="middle" fill="#2563EB">-</text>
+  <path d="M269 189 L312 189 L312 148 L340 148" fill="none" stroke="#2563EB" stroke-width="2.2" stroke-linecap="round"/>
+
+  <!-- Red LED + 220 Ohm on GPIO 27 (routed via left channel x=318 -> enters panel at y=60 BELOW title!) -->
+  <path d="M140 138 L170 138 L170 194 L318 194 L318 60 L362 60 L362 66" fill="none" stroke="#E11D48" stroke-width="2.1" stroke-linecap="round"/>
+  <rect x="356" y="66" width="12" height="24" rx="3" fill="#E7CFA2" stroke="#8C6B3C" stroke-width="1.0"/>
+  <rect x="357" y="70" width="10" height="2.3" fill="#DC2626"/>
+  <rect x="357" y="75" width="10" height="2.3" fill="#DC2626"/>
+  <rect x="357" y="80" width="10" height="2.3" fill="#78350F"/>
+  <text x="373" y="81" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.8" fill="#78350F">220 Ω</text>
+  <line x1="362" y1="90" x2="362" y2="104" stroke="#64748B" stroke-width="2.1"/>
+  <circle cx="362" cy="114" r="10.5" fill="#EF4444" stroke="#991B1B" stroke-width="1.4"/>
+  <text x="362" y="117" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.6" text-anchor="middle" fill="#FFF">LED</text>
+  <text x="348" y="104" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.5" fill="#DC2626">+</text>
+  <text x="348" y="134" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.5" fill="#2563EB">-</text>
+  <line x1="362" y1="125" x2="362" y2="148" stroke="#2563EB" stroke-width="2.1"/>
+  <circle cx="362" cy="148" r="2.3" fill="#2563EB"/>
+
+  <!-- Passive Piezo Buzzer on GPIO 18 (label inside housing so zero wires cross text!) -->
+  <path d="M140 162 L147 162 L147 199 L322 199 L322 54 L436 54 L436 92" fill="none" stroke="#EA580C" stroke-width="2.1" stroke-linecap="round"/>
+  <line x1="452" y1="118" x2="452" y2="148" stroke="#2563EB" stroke-width="2.1"/>
+  <circle cx="452" cy="148" r="2.3" fill="#2563EB"/>
+  <circle cx="444" cy="103" r="18.5" fill="#1E293B" stroke="#0F172A" stroke-width="1.5"/>
+  <circle cx="444" cy="99" r="4.8" fill="#94A3B8"/>
+  <text x="433" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.4" fill="#FDBA74">+</text>
+  <text x="453" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.4" fill="#93C5FD">-</text>
+  <text x="444" y="115" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="5.9" text-anchor="middle" fill="#F8FAFC">BUZZER</text>
+
+  <!-- Separate Bottom-Right SD Log Card (x=326..488, y=170..198) — 100% free of wires! -->
+  <rect x="326" y="170" width="162" height="28" rx="5" fill="#1E293B" stroke="#0F172A" stroke-width="1.2"/>
+  <text x="407" y="187" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#38BDF8">Jurnal Card SD: /alarm_log.txt</text>
+
+  <!-- Bottom State-Machine Banner -->
+  <rect x="14" y="208" width="472" height="23" rx="5" fill="#EDE9FE" stroke="#7C3AED" stroke-width="1.2"/>
+  <text x="250" y="222.5" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#4C1D95">Automat de Stări:  ARMAT (liniște)  -&gt;  DECLANȘAT (LED + sirenă + file_append '/alarm_log.txt')  -&gt;  PAUZĂ</text>
+</svg>

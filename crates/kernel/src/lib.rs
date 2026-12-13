@@ -21,8 +21,8 @@ pub use actor::{
     Actor, ActorId, ActorLifecycleState, ActorSummary, Context, DirectoryEntry, DrawCommand,
     DrawList, FirmwareBlobSummary, FirmwareStatusReport, GpioCmd, GpioEvent, HttpMethod,
     HttpRequest, HttpResponse, Message, NetStatusReport, ScriptDialogRequest, ScriptDialogResponse,
-    SendError, StorageCmd, StorageEntry, StorageEvent, TelemetryQuery, TelemetryReport, WindowId,
-    WmAction, WmLayoutMode, WmWindowInfo,
+    SendError, StorageCmd, StorageEntry, StorageEvent, SystemCmd, TelemetryQuery, TelemetryReport,
+    WindowId, WmAction, WmLayoutMode, WmWindowInfo,
 };
 pub use allocator::{FreeListAllocator, GlobalHeap, HeapStats, KERNEL_HEAP, heap_stats, init_heap};
 pub use scheduler::{DEFAULT_INBOX_CAPACITY, DEFAULT_TICK_INTERVAL_US, Scheduler};

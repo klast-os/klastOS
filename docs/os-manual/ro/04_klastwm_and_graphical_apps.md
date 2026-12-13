@@ -59,21 +59,28 @@ KlastOS oferă un spațiu grafic fluid la rezoluția `1024 × 768` (`32 bpp`) î
 
 Toți octeții proveniți de la tastatură (`Message::SerialRx(u8)` din UART0 sau din traducerea USB HID) ajung mai întâi în **`CompositorActor`**. Acesta interceptează scurtăturile globale de ferestre și redirecționează restul caracterelor exclusiv către **actorul care deține fereastra focalizată**:
 
-| Scurtătură Activă (`v0.1.0`) | Echivalent CLI | Convenție Desktop / USB HID | Acțiune |
+| Scurtătură Activă (`v0.1.0`) | Codificare Serială / Escape | Echivalent CLI | Acțiune |
 | :--- | :--- | :--- | :--- |
-| **`Ctrl+T`** (`0x14`) | `wm layout toggle` | `Alt+M` *(ESC+`m`)* | Comută între modul **Tiling Master-Stack** (`[]=`) și **Monocle** (`[M]`). |
-| **`Ctrl+N`** (`0x0E`) | `wm focus next` | `Alt+Tab` | Mută focusul tastaturii pe următoarea fereastră deschisă. |
-| — | `wm focus <id>` | `Alt+Enter` | Focalizează direct fereastra cu `WindowId`-ul `<id>` (ex. `wm focus 1`). |
-| **`q`** / **`Ctrl+Q`** *(în app)* | `wm close <id>` | `Alt+Q` | Închide fereastra `<id>` (fereastra `WindowId(1)` a terminalului primar este protejată). |
-| — | `wm splash` / `splash` | — | Reafișează ecranul cu Mochi (*Midnight Boot Splash*) până la următoarea tastă. |
+| **`Alt+Enter`** | `ESC` + `CR` (`0x1B 0x0D`) | `wm term` | Deschide o fereastră nouă de terminal `ShellActor` (`shell-2..N`). |
+| **`Alt+Tab`** sau **`Ctrl+N`** | `ESC` + `Tab` / `0x0E` | `wm focus next` | Mută focusul tastaturii pe următoarea fereastră deschisă. |
+| **`Alt+M`** sau **`Ctrl+T`** | `ESC` + `m` / `0x14` | `wm layout toggle` | Comută între modul **Tiling Master-Stack** (`[]=`) și **Monocle** (`[M]`). |
+| **`Alt+Q`** | `ESC` + `q` (`0x1B 0x71`) | `wm close <id>` | Închide fereastra focalizată (fereastra `WindowId(1)` a terminalului primar este protejată). |
+| **`Alt+Shift+Q`** sau **`Ctrl+Alt+Del`** | `ESC` + `Q` / `ESC[3;7~` | `shutdown` / `poweroff` | Transmite `PrepareShutdown`, sincronizează cardul FAT32 (`FlushAndSync`) și afișează ecranul de oprire. |
+| **`Enter` / `Space` / `Esc`** *(modal)* | `0x0D` / `0x20` / `0x1B` | `welcome` / `guide` | Închide fereastra **Welcome & Quick-Start Guide** (și scrie `/.welcomed` la prima pornire). |
+| — | — | `wm focus <id>` / `splash` | Focalizează direct fereastra `<id>` / reafișează ecranul de boot Mochi `256 × 256`. |
 
-> **De ce `Ctrl+T` și `Ctrl+N` sunt scurtăturile primare în `v0.1.0`:** Pe conexiunile seriale UART cu 3 fire (`make run`, `picocom`, `minicom`), emulatoarele de terminal ale sistemului gazdă interceptează frecvent `Alt+Tab` sau `Alt+Enter` înainte ca octeții să ajungă pe cablul serial. Codurile de control ASCII pe un singur octet (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`) funcționează identic atât prin cablu serial și QEMU, cât și pe o tastatură fizică USB HID.
+> **Suport dublu pentru scurtături `Alt+...` și `Ctrl+...`:** `CompositorActor` decodează atât combinațiile standard `Alt+...` (emise nativ de tastaturile USB HID și de secvențele cu prefix `ESC` într-o fereastră de `40 ms`), cât și codurile ASCII pe un singur octet (`Ctrl+T = 0x14`, `Ctrl+N = 0x0E`). Astfel, navigarea între ferestre funcționează impecabil chiar și atunci când emulatorul de terminal de pe mașina gazdă interceptează local `Alt+Tab` pe o conexiune serială UART cu 3 fire.
+
+### Fereastra de bun-venit la prima pornire și ecranul de oprire sigură
+
+- **Ghidul Welcome & Quick-Start (`/.welcomed`):** La prima pornire (când fișierul `/.welcomed` lipsește de pe volumul FAT32) sau ori de câte ori utilizatorul rulează `welcome` / `guide` (`WmAction::ShowWelcomeGuide`), `CompositorActor` afișează centrat o fereastră cu contrast ridicat de **`584 × 370 px`** — dimensionată astfel încât să încapă clar atât pe rezoluții `640 × 480` și `800 × 600`, cât și pe `1024 × 768` — cu scurtăturile `KlastWM`, comenzile esențiale și oprirea sigură. Apăsarea tastelor `Enter`, `Space` sau `Esc` închide ghidul, salvează marcajul `/.welcomed` și redă focusul terminalului.
+- **Ecranul final de oprire sigură (`WmAction::InitiateShutdown`):** După ce `StorageActor` confirmă `StorageEvent::Flushed`, `CompositorActor` curăță ecranul în `#0D1117`, afișează mascota Mochi și mesajul *„SD card synced. It is now safe to unplug your Raspberry Pi.”*, înainte ca procesorul să intre în starea `wfi`/`wfe`.
 
 ---
 
 ## 4.4 Ghid de utilizare: Editorul modal `KlastEdit`
 
-Lansat prin **`edit <cale_fișier>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, nume actor `"edit"`) îmbină **viteza editării modale în stil Vi** cu **bara de comenzi *Acme* din Plan 9 (Rob Pike)**, rulând în Rust `#![no_std]` cu numerotarea liniilor, indicator de modificări nesalvate (`*`) și salvare directă pe cardul FAT32 prin `StorageActor`.
+Lansat prin **`edit <cale_fișier>`**, **`KlastEditActor`** (`crates/services/src/editor.rs`, nume actor `"klastedit"`) îmbină **viteza editării modale în stil Vi** cu **bara de comenzi *Acme* din Plan 9 (Rob Pike)**, rulând în Rust `#![no_std]` cu numerotarea liniilor, indicator de modificări nesalvate (`*`) și salvare directă pe cardul FAT32 prin `StorageActor`.
 
 ### Cele patru moduri de lucru
 

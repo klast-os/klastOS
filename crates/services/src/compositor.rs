@@ -10,14 +10,16 @@
 //! workspace status bar into the offscreen backbuffer via [`klastos_gfx::Canvas`], and
 //! page-flips via [`FramebufferDevice::present`] on a 40 FPS tick cadence whenever dirty.
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt::{self, Write as _};
 
 use klastos_gfx::{
-    Canvas, FONT_WIDTH, LOGO_96_ALPHA, LOGO_256_MIDNIGHT_RGB, LOGO_BADGE_SIZE, LOGO_SPLASH_SIZE,
-    SplashTheme, draw_rgb_sprite, render_boot_splash,
+    Canvas, FONT_HEIGHT, FONT_WIDTH, LOGO_96_ALPHA, LOGO_256_MIDNIGHT_RGB, LOGO_BADGE_SIZE,
+    LOGO_SPLASH_SIZE, MASCOT_NAME, RELEASE_CODENAME, SplashTheme, draw_alpha_mask, draw_rgb_sprite,
+    render_boot_splash,
 };
 use klastos_gfx::Rect;
 use klastos_hal::{Color, FramebufferDevice, PixelFormat};
@@ -55,9 +57,100 @@ pub fn present_boot_splash_step<F: FramebufferDevice>(
     }
 }
 use klastos_kernel::{
-    Actor, ActorId, Context, DrawCommand, DrawList, HeapStats, Message, WindowId, WmAction,
-    WmLayoutMode, WmWindowInfo,
+    Actor, ActorId, Context, DrawCommand, DrawList, HeapStats, Message, StorageCmd, StorageEvent,
+    SystemCmd, WindowId, WmAction, WmLayoutMode, WmWindowInfo,
 };
+
+use crate::shell::{SHELL_ACTOR_NAME, ShellActor};
+use crate::storage::{FIRST_BOOT_MARKER_PATH, STORAGE_ACTOR_NAME};
+
+/// Exact final confirmation line displayed on screen and UART once `StorageCmd::FlushAndSync` completes.
+pub const SAFE_POWEROFF_MESSAGE: &str =
+    "SD card synced. It is now safe to unplug your Raspberry Pi.";
+
+/// Disambiguation window (`35 ms`) distinguishing a standalone `Esc` keypress from an
+/// `Alt+<key>` (`ESC <key>`) or ANSI CSI (`ESC [ ...`) terminal sequence.
+const WM_ESC_DISAMBIG_US: u64 = 35_000;
+
+/// Cheat-sheet rows `(shortcut_or_cmd, description)` shared by the graphical Welcome modal
+/// and the `welcome` / `guide` CLI card.
+const WELCOME_WM_ROWS: [(&str, &str); 4] = [
+    ("Alt + Enter", "Open a new terminal window"),
+    ("Alt + Tab", "Switch focus to next window  (Ctrl+N)"),
+    ("Alt + M", "Toggle full-screen Monocle   (Ctrl+T)"),
+    ("Alt + Q", "Close the active window"),
+];
+
+const WELCOME_CMD_ROWS: [(&str, &str); 5] = [
+    ("ls / cat <file>", "List files and read documents"),
+    ("edit <file.ks>", "Open the KlastEdit text editor"),
+    ("run /examples/en/hello.ks", "Run a KlastScript program"),
+    ("", "(or /examples/ro/salut.ks)"),
+    ("games / help", "Built-in arcade games or CLI commands"),
+];
+
+const WELCOME_SHUTDOWN_ROW: (&str, &str) = (
+    "shutdown (or Alt+Shift+Q)",
+    "Flush SD card data & safe power-off",
+);
+
+/// Formats the box-drawn **Welcome & Quick-Start Guide** card for terminal / UART output
+/// (`welcome` or `guide` command in `ShellActor`, and headless first-boot notice).
+pub fn format_welcome_guide_card() -> String {
+    let mut out = String::with_capacity(1280);
+    let _ = writeln!(
+        out,
+        "╔════════════════════════════════════════════════════════════════════╗"
+    );
+    let hdr = format!(
+        "  (=^.^=)  Welcome to KlastOS {}!  (Mascot: {})",
+        RELEASE_CODENAME, MASCOT_NAME
+    );
+    let _ = writeln!(out, "║{:<68}║", hdr);
+    let _ = writeln!(
+        out,
+        "╠─ Navigating KlastWM (Tiling Window Manager) ───────────────────────╣"
+    );
+    for (k, desc) in WELCOME_WM_ROWS {
+        let _ = writeln!(out, "║  {:<25} {:<40}║", k, desc);
+    }
+    let _ = writeln!(
+        out,
+        "╠─ Essential Terminal Commands ──────────────────────────────────────╣"
+    );
+    for (k, desc) in WELCOME_CMD_ROWS {
+        let _ = writeln!(out, "║  {:<25} {:<40}║", k, desc);
+    }
+    let _ = writeln!(
+        out,
+        "╠─ Safe Power-Off ───────────────────────────────────────────────────╣"
+    );
+    let _ = writeln!(
+        out,
+        "║  {:<25} {:<40}║",
+        WELCOME_SHUTDOWN_ROW.0, WELCOME_SHUTDOWN_ROW.1
+    );
+    let _ = writeln!(
+        out,
+        "╚════════════════════════════════════════════════════════════════════╝"
+    );
+    out
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ShutdownPhase {
+    Running,
+    StoppingActors,
+    SyncingStorage,
+    SafeToUnplug,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WmEscState {
+    Normal,
+    SawEsc { at_us: u64 },
+    InCsi { buf: [u8; 8], len: usize },
+}
 
 /// Canonical directory name registered by [`CompositorActor`].
 pub const COMPOSITOR_ACTOR_NAME: &str = "compositor";
@@ -155,6 +248,12 @@ pub struct CompositorActor<F: FramebufferDevice> {
     frames_presented: u64,
     fallback_pixels: Vec<u32>,
     fallback_colors: Vec<Color>,
+    welcome_probe_pending: bool,
+    welcome_visible: bool,
+    welcome_persist_on_dismiss: bool,
+    esc_state: WmEscState,
+    shutdown_phase: ShutdownPhase,
+    secondary_term_seq: u32,
 }
 
 impl<F: FramebufferDevice> CompositorActor<F> {
@@ -180,7 +279,23 @@ impl<F: FramebufferDevice> CompositorActor<F> {
             frames_presented: 0,
             fallback_pixels: Vec::new(),
             fallback_colors: Vec::new(),
+            welcome_probe_pending: false,
+            welcome_visible: false,
+            welcome_persist_on_dismiss: false,
+            esc_state: WmEscState::Normal,
+            shutdown_phase: ShutdownPhase::Running,
+            secondary_term_seq: 1,
         }
+    }
+
+    /// Returns `true` when the centered First-Boot / Quick-Start Welcome modal is currently displayed.
+    pub const fn is_welcome_visible(&self) -> bool {
+        self.welcome_visible
+    }
+
+    /// Returns `true` once the safe shutdown sequence has reached the final safe-to-unplug screen.
+    pub const fn is_safe_to_unplug(&self) -> bool {
+        matches!(self.shutdown_phase, ShutdownPhase::SafeToUnplug)
     }
 
     fn compute_content_rect(outer: Rect) -> Rect {
@@ -550,6 +665,286 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         }
     }
 
+    /// Renders a crisp `48x48` anti-aliased Mochi mascot icon by 2x2 box-filtering `LOGO_96_ALPHA`
+    /// onto `canvas` at `(dst_x, dst_y)` with zero heap allocation.
+    fn paint_mochi_48(canvas: &mut Canvas<'_>, dst_x: u32, dst_y: u32, fg: u32, bg: u32) {
+        let mut mask_48 = [0u8; 48 * 48];
+        let src_w = LOGO_BADGE_SIZE as usize; // 96
+        for r in 0..48usize {
+            let sr0 = (r * 2) * src_w;
+            let sr1 = sr0 + src_w;
+            for c in 0..48usize {
+                let sc = c * 2;
+                let sum = (LOGO_96_ALPHA[sr0 + sc] as u32)
+                    + (LOGO_96_ALPHA[sr0 + sc + 1] as u32)
+                    + (LOGO_96_ALPHA[sr1 + sc] as u32)
+                    + (LOGO_96_ALPHA[sr1 + sc + 1] as u32);
+                mask_48[r * 48 + c] = ((sum + 2) / 4) as u8;
+            }
+        }
+        draw_alpha_mask(canvas, &mask_48, 48, 48, dst_x, dst_y, fg, bg);
+    }
+
+    /// Paints the centered, high-contrast **Welcome & Quick-Start Guide** modal over the KlastWM
+    /// desktop, sized (`584 x 370 px`) to fit cleanly on both `640x480` and `800x600+` displays.
+    fn paint_welcome_modal(canvas: &mut Canvas<'_>) {
+        const COL_MODAL_SHADOW: u32 = 0x02040A;
+        const COL_MODAL_BG: u32 = 0x0B1526;
+        const COL_MODAL_HDR_BG: u32 = 0x132A4A;
+        const COL_MODAL_BOX_BORDER: u32 = 0x38BDF8;
+        const COL_MODAL_SECT: u32 = 0xFBBF24;
+        const COL_MODAL_KEY: u32 = 0x4ADE80;
+        const COL_MODAL_BTN_BG: u32 = 0x38BDF8;
+        const COL_MODAL_BTN_FG: u32 = 0x06101B;
+
+        let sw = canvas.width();
+        let sh = canvas.height();
+        let avail_h = sh.saturating_sub(TOP_BAR_HEIGHT + 8);
+        let modal_w = 584u32.min(sw.saturating_sub(12));
+        let modal_h = 370u32.min(avail_h);
+        if modal_w < 120 || modal_h < 120 {
+            return;
+        }
+
+        let mx = sw.saturating_sub(modal_w) / 2;
+        let my = TOP_BAR_HEIGHT + sh.saturating_sub(TOP_BAR_HEIGHT).saturating_sub(modal_h) / 2;
+        let modal_rect = Rect::new(mx, my, modal_w, modal_h);
+
+        // Drop shadow + double electric-cyan frame
+        canvas.fill_rect(
+            Rect::new(mx.saturating_add(6), my.saturating_add(6), modal_w, modal_h),
+            COL_MODAL_SHADOW,
+        );
+        canvas.fill_rect(modal_rect, COL_MODAL_BG);
+        canvas.draw_border(modal_rect, COL_MODAL_BOX_BORDER);
+        if modal_w > 4 && modal_h > 4 {
+            canvas.draw_border(modal_rect.inset(1), COL_WS_PILL_BG);
+        }
+
+        let mut mcv = canvas.sub_canvas(modal_rect.inset(2));
+
+        // 1. Compact Mochi greeting header (`54 px` tall)
+        let hdr_rect = Rect::new(mx + 2, my + 2, modal_w.saturating_sub(4), 52);
+        mcv.fill_rect(hdr_rect, COL_MODAL_HDR_BG);
+        mcv.draw_hline(
+            hdr_rect.x,
+            hdr_rect.bottom(),
+            hdr_rect.width,
+            COL_MODAL_BOX_BORDER,
+        );
+        Self::paint_mochi_48(&mut mcv, mx + 12, my + 4, COL_TEXT_BRIGHT, COL_MODAL_HDR_BG);
+
+        let mut greeting = StackText::<64>::new();
+        let _ = write!(greeting, "Welcome to KlastOS {}!", RELEASE_CODENAME);
+        mcv.draw_text(mx + 68, my + 10, greeting.as_str(), COL_TEXT_BRIGHT, None);
+        mcv.draw_text(
+            mx + 68,
+            my + 30,
+            "Quick-Start Guide  •  Re-open anytime: 'welcome' or 'guide'",
+            COL_ACCENT_CYAN,
+            None,
+        );
+
+        // 2. Crisp 70-col Unicode box-drawing cheat-sheet (`70 * 8 = 560 px`)
+        let box_x = mx + modal_w.saturating_sub(70 * FONT_WIDTH) / 2;
+        let mut cur_y = my + 62;
+        let row_step = 18u32;
+
+        let draw_divider = |cv: &mut Canvas<'_>, y: u32, left_ch: &str, title: &str, right_ch: &str| {
+            // Total 70 chars: left_ch (1) + "─ " (2) + title + " " (1) + dashes + right_ch (1)
+            cv.draw_text(box_x, y, left_ch, COL_MODAL_BOX_BORDER, None);
+            if title.is_empty() {
+                let mut bar = StackText::<220>::new();
+                for _ in 0..68 {
+                    let _ = bar.write_str("─");
+                }
+                cv.draw_text(
+                    box_x + FONT_WIDTH,
+                    y,
+                    bar.as_str(),
+                    COL_MODAL_BOX_BORDER,
+                    None,
+                );
+            } else {
+                cv.draw_text(box_x + FONT_WIDTH, y, "─ ", COL_MODAL_BOX_BORDER, None);
+                let title_x = box_x + 3 * FONT_WIDTH;
+                cv.draw_text(title_x, y, title, COL_MODAL_SECT, None);
+                let used = 1 + 2 + title.chars().count() + 1;
+                let after_title_x = box_x + (used as u32) * FONT_WIDTH;
+                let dashes = 69usize.saturating_sub(used);
+                let mut bar = StackText::<220>::new();
+                for _ in 0..dashes {
+                    let _ = bar.write_str("─");
+                }
+                cv.draw_text(after_title_x, y, bar.as_str(), COL_MODAL_BOX_BORDER, None);
+            }
+            cv.draw_text(
+                box_x + 69 * FONT_WIDTH,
+                y,
+                right_ch,
+                COL_MODAL_BOX_BORDER,
+                None,
+            );
+        };
+
+        let draw_item = |cv: &mut Canvas<'_>, y: u32, key_lbl: &str, desc_lbl: &str, key_fg: u32| {
+            cv.draw_text(box_x, y, "│", COL_MODAL_BOX_BORDER, None);
+            if !key_lbl.is_empty() {
+                cv.draw_text(box_x + 3 * FONT_WIDTH, y, key_lbl, key_fg, None);
+            }
+            cv.draw_text(box_x + 29 * FONT_WIDTH, y, desc_lbl, COL_TEXT_PRIMARY, None);
+            cv.draw_text(box_x + 69 * FONT_WIDTH, y, "│", COL_MODAL_BOX_BORDER, None);
+        };
+
+        draw_divider(
+            &mut mcv,
+            cur_y,
+            "┌",
+            "Navigating KlastWM (Tiling Window Manager)",
+            "┐",
+        );
+        cur_y += row_step;
+        for (k, desc) in WELCOME_WM_ROWS {
+            draw_item(&mut mcv, cur_y, k, desc, COL_MODAL_KEY);
+            cur_y += row_step;
+        }
+
+        draw_divider(&mut mcv, cur_y, "├", "Essential Terminal Commands", "┤");
+        cur_y += row_step;
+        for (k, desc) in WELCOME_CMD_ROWS {
+            draw_item(&mut mcv, cur_y, k, desc, COL_ACCENT_CYAN);
+            cur_y += row_step;
+        }
+
+        draw_divider(&mut mcv, cur_y, "├", "Safe Power-Off", "┤");
+        cur_y += row_step;
+        draw_item(
+            &mut mcv,
+            cur_y,
+            WELCOME_SHUTDOWN_ROW.0,
+            WELCOME_SHUTDOWN_ROW.1,
+            COL_MODAL_SECT,
+        );
+        cur_y += row_step;
+
+        draw_divider(&mut mcv, cur_y, "└", "", "┘");
+
+        // 3. Bottom high-contrast action button bar
+        let btn_label = "  [ Enter / Space / Esc ]  Dismiss & Start Exploring ->  ";
+        let btn_w = ((btn_label.chars().count() as u32) * FONT_WIDTH).min(modal_w.saturating_sub(24));
+        let btn_h = 24u32;
+        let btn_x = mx + modal_w.saturating_sub(btn_w) / 2;
+        let btn_y = (my + modal_h).saturating_sub(btn_h + 10);
+        let btn_rect = Rect::new(btn_x, btn_y, btn_w, btn_h);
+        mcv.fill_rect(btn_rect, COL_MODAL_BTN_BG);
+        mcv.draw_text(
+            btn_x,
+            btn_y + (btn_h.saturating_sub(FONT_HEIGHT)) / 2,
+            btn_label,
+            COL_MODAL_BTN_FG,
+            None,
+        );
+    }
+
+    /// Paints the full-screen `#0D1117` Mochi shutdown / safe-to-unplug confirmation screen.
+    fn paint_shutdown_screen(canvas: &mut Canvas<'_>, arch_badge: &str, synced: bool) {
+        const COL_SAFE_BG: u32 = 0x0D1117;
+        const COL_CARD_BG: u32 = 0x131B26;
+        const COL_BADGE_SYNC_BG: u32 = 0x14532D;
+        const COL_BADGE_WAIT_BG: u32 = 0x451A03;
+        const COL_AMBER: u32 = 0xFBBF24;
+
+        let sw = canvas.width();
+        let sh = canvas.height();
+        canvas.fill_rect(Rect::new(0, 0, sw, sh), COL_SAFE_BG);
+
+        let use_full_logo = sh >= 420 && sw >= 320;
+        let logo_sz = if use_full_logo {
+            LOGO_SPLASH_SIZE
+        } else {
+            LOGO_BADGE_SIZE
+        };
+        let card_h = 98u32;
+        let total_h = logo_sz + 18 + card_h;
+        let top_y = sh.saturating_sub(total_h) / 2;
+        let logo_x = sw.saturating_sub(logo_sz) / 2;
+
+        if use_full_logo {
+            draw_rgb_sprite(
+                canvas,
+                LOGO_256_MIDNIGHT_RGB,
+                LOGO_SPLASH_SIZE,
+                LOGO_SPLASH_SIZE,
+                logo_x,
+                top_y,
+            );
+        } else {
+            draw_alpha_mask(
+                canvas,
+                LOGO_96_ALPHA,
+                LOGO_BADGE_SIZE,
+                LOGO_BADGE_SIZE,
+                logo_x,
+                top_y,
+                COL_TEXT_BRIGHT,
+                COL_SAFE_BG,
+            );
+        }
+
+        let card_w = 560u32.min(sw.saturating_sub(24));
+        let card_x = sw.saturating_sub(card_w) / 2;
+        let card_y = top_y + logo_sz + 18;
+        let card_rect = Rect::new(card_x, card_y, card_w, card_h);
+        let border_col = if synced { COL_ACCENT_MINT } else { COL_AMBER };
+
+        canvas.fill_rect(card_rect, COL_CARD_BG);
+        canvas.draw_border(card_rect, border_col);
+
+        let (pill_txt, pill_bg, pill_fg) = if synced {
+            (
+                "  ●  SAFE POWER-OFF COMPLETE  ",
+                COL_BADGE_SYNC_BG,
+                COL_ACCENT_MINT,
+            )
+        } else {
+            (
+                "  ●  SYNCING FAT32 MICROSD CARD...  ",
+                COL_BADGE_WAIT_BG,
+                COL_AMBER,
+            )
+        };
+        let pill_w = (pill_txt.chars().count() as u32) * FONT_WIDTH;
+        let pill_x = sw.saturating_sub(pill_w) / 2;
+        let pill_rect = Rect::new(pill_x, card_y + 12, pill_w, 22);
+        canvas.fill_rect(pill_rect, pill_bg);
+        canvas.draw_border(pill_rect, pill_fg);
+        canvas.draw_text(pill_x, card_y + 15, pill_txt, pill_fg, None);
+
+        let main_msg = if synced {
+            SAFE_POWEROFF_MESSAGE
+        } else {
+            "Stopping active actors and flushing FAT32 storage..."
+        };
+        let msg_w = (main_msg.chars().count() as u32) * FONT_WIDTH;
+        let msg_x = sw.saturating_sub(msg_w) / 2;
+        canvas.draw_text(msg_x, card_y + 46, main_msg, COL_TEXT_BRIGHT, None);
+
+        let mut sub = StackText::<80>::new();
+        if synced {
+            let _ = write!(
+                sub,
+                "KlastOS {}  |  {}  |  CPU parked in low-power halt",
+                RELEASE_CODENAME, arch_badge
+            );
+        } else {
+            let _ = write!(sub, "Please do not unplug power yet...");
+        }
+        let sub_str = sub.as_str();
+        let sub_w = (sub_str.chars().count() as u32) * FONT_WIDTH;
+        let sub_x = sw.saturating_sub(sub_w) / 2;
+        canvas.draw_text(sub_x, card_y + 70, sub_str, COL_TEXT_MUTED, None);
+    }
+
     /// Paints the native full-screen `#0D1117` boot splash screen featuring the `256x256` Mochi
     /// mascot (`klastos_logo_256.alpha`) and 1px-bordered progress bar via `klastos_gfx::splash`.
     fn paint_boot_splash(canvas: &mut Canvas<'_>, arch_badge: &str, splash_ticks_rem: u32) {
@@ -582,10 +977,18 @@ impl<F: FramebufferDevice> CompositorActor<F> {
         let heap = self.heap;
 
         let splash_rem = self.splash_ticks_remaining;
+        let welcome_vis = self.welcome_visible;
+        let shutdown_phase = self.shutdown_phase;
 
         if let Some(hw_pixels) = self.fb.pixels_u32_mut() {
             let mut canvas = Canvas::new(hw_pixels, info.width, info.height, stride_px, bgr_swap);
-            if splash_rem > 0 {
+            if shutdown_phase != ShutdownPhase::Running {
+                Self::paint_shutdown_screen(
+                    &mut canvas,
+                    arch_badge,
+                    shutdown_phase == ShutdownPhase::SafeToUnplug,
+                );
+            } else if splash_rem > 0 {
                 Self::paint_boot_splash(&mut canvas, arch_badge, splash_rem);
             } else {
                 Self::paint_scene(
@@ -597,6 +1000,9 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                     &heap,
                     elapsed_secs,
                 );
+                if welcome_vis {
+                    Self::paint_welcome_modal(&mut canvas);
+                }
             }
         } else {
             let total_px = (info.width * info.height) as usize;
@@ -612,7 +1018,13 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                     info.width,
                     false,
                 );
-                if splash_rem > 0 {
+                if shutdown_phase != ShutdownPhase::Running {
+                    Self::paint_shutdown_screen(
+                        &mut canvas,
+                        arch_badge,
+                        shutdown_phase == ShutdownPhase::SafeToUnplug,
+                    );
+                } else if splash_rem > 0 {
                     Self::paint_boot_splash(&mut canvas, arch_badge, splash_rem);
                 } else {
                     Self::paint_scene(
@@ -624,6 +1036,9 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                         &heap,
                         elapsed_secs,
                     );
+                    if welcome_vis {
+                        Self::paint_welcome_modal(&mut canvas);
+                    }
                 }
             }
             for (dst, &src) in self
@@ -755,7 +1170,283 @@ impl<F: FramebufferDevice> CompositorActor<F> {
                 self.dirty = true;
                 String::from("wm: displaying native 256x256 Mochi boot splash screen")
             }
+
+            WmAction::ShowWelcomeGuide => {
+                if self.active {
+                    self.splash_ticks_remaining = 0;
+                    self.welcome_visible = true;
+                    self.dirty = true;
+                    String::from(
+                        "wm: opened Welcome & Quick-Start Guide (press Enter, Space, or Esc to dismiss)",
+                    )
+                } else {
+                    String::from("wm: headless serial mode — printed Quick-Start Guide to console")
+                }
+            }
+
+            WmAction::SpawnTerminal => {
+                self.secondary_term_seq = self.secondary_term_seq.saturating_add(1);
+                let seq = self.secondary_term_seq;
+                ctx.spawn_actor(
+                    Box::new(ShellActor::new_secondary("KlastWM Virtual Terminal", seq)),
+                    true,
+                );
+                format!("wm: spawned terminal window 'shell-{seq}'")
+            }
+
+            WmAction::InitiateShutdown => {
+                self.initiate_shutdown(ctx);
+                String::from("wm: initiating safe system shutdown and FAT32 SD card sync...")
+            }
         }
+    }
+
+    fn dismiss_welcome_modal(&mut self, ctx: &mut Context<'_>) {
+        if !self.welcome_visible {
+            return;
+        }
+        self.welcome_visible = false;
+        self.dirty = true;
+
+        if self.welcome_persist_on_dismiss {
+            self.welcome_persist_on_dismiss = false;
+            if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) {
+                let _ = ctx.send(
+                    storage_id,
+                    Message::StorageRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: StorageCmd::WriteFile {
+                            path: String::from(FIRST_BOOT_MARKER_PATH),
+                            data: Vec::from(&b"KlastOS first-boot guide acknowledged\n"[..]),
+                            append: false,
+                        },
+                    },
+                );
+            }
+        }
+
+        // Return focus to the main terminal window cleanly.
+        let primary_shell = self
+            .shell_actor
+            .or_else(|| ctx.lookup_actor(SHELL_ACTOR_NAME));
+        if let Some(shell_id) = primary_shell
+            && let Some(shell_win) = self
+                .windows
+                .iter()
+                .find(|w| w.owner == shell_id)
+                .map(|w| w.id)
+        {
+            self.focused_window = Some(shell_win);
+            self.recompute_layout(None, ctx);
+        }
+    }
+
+    fn initiate_shutdown(&mut self, ctx: &mut Context<'_>) {
+        if self.shutdown_phase != ShutdownPhase::Running {
+            return;
+        }
+        self.shutdown_phase = ShutdownPhase::StoppingActors;
+        self.splash_ticks_remaining = 0;
+        self.welcome_visible = false;
+        self.esc_state = WmEscState::Normal;
+        self.dirty = true;
+        self.render_and_present();
+
+        // Broadcast `SystemCmd::PrepareShutdown` to all active user/app/script/GPIO/shell actors
+        // while keeping `StorageActor` online for final writes and `FlushAndSync`.
+        let self_id = ctx.self_id();
+        let targets: Vec<ActorId> = ctx
+            .directory_entries()
+            .iter()
+            .filter(|entry| {
+                entry.id != self_id
+                    && entry.name != STORAGE_ACTOR_NAME
+                    && entry.name != "telemetry"
+                    && entry.name != "net"
+                    && entry.name != "wifi-fw"
+            })
+            .map(|entry| entry.id)
+            .collect();
+
+        for target in targets {
+            let _ = ctx.send(target, Message::SystemControl(SystemCmd::PrepareShutdown));
+        }
+
+        let _ = ctx.send(self_id, Message::ShutdownSyncBarrier);
+    }
+
+    fn complete_shutdown(&mut self, ctx: &mut Context<'_>) {
+        if self.shutdown_phase == ShutdownPhase::SafeToUnplug {
+            return;
+        }
+        self.shutdown_phase = ShutdownPhase::SafeToUnplug;
+        self.dirty = true;
+        self.render_and_present();
+        ctx.emit_console(format!("\n[shutdown] {SAFE_POWEROFF_MESSAGE}\n"));
+        ctx.request_system_halt();
+    }
+
+    fn forward_rx_byte(&self, byte: u8, ctx: &mut Context<'_>) {
+        let focused_owner = self
+            .focused_window
+            .and_then(|fid| self.windows.iter().find(|w| w.id == fid))
+            .filter(|w| w.accepts_input)
+            .map(|w| w.owner);
+
+        let target = focused_owner
+            .or_else(|| self.windows.iter().find(|w| w.accepts_input).map(|w| w.owner))
+            .or_else(|| ctx.lookup_actor(SHELL_ACTOR_NAME));
+
+        if let Some(dest) = target {
+            let _ = ctx.send(dest, Message::SerialRx(byte));
+        }
+    }
+
+    fn handle_serial_rx(&mut self, byte: u8, ctx: &mut Context<'_>) {
+        if self.shutdown_phase != ShutdownPhase::Running {
+            return;
+        }
+
+        // Any interactive keystroke immediately dismisses the boot splash into KlastWM.
+        if self.splash_ticks_remaining > 0 {
+            self.splash_ticks_remaining = 0;
+            self.dirty = true;
+        }
+
+        match self.esc_state {
+            WmEscState::SawEsc { .. } => {
+                self.esc_state = WmEscState::Normal;
+                match byte {
+                    0x1B => {
+                        if self.welcome_visible {
+                            self.dismiss_welcome_modal(ctx);
+                        } else {
+                            self.forward_rx_byte(0x1B, ctx);
+                            self.esc_state = WmEscState::SawEsc {
+                                at_us: ctx.now_micros(),
+                            };
+                        }
+                        return;
+                    }
+                    b'\r' | b'\n' => {
+                        // Alt + Enter: open a new terminal window (or dismiss welcome first)
+                        if self.welcome_visible {
+                            self.dismiss_welcome_modal(ctx);
+                        } else {
+                            let _ = self.handle_wm_action(WmAction::SpawnTerminal, ctx);
+                        }
+                        return;
+                    }
+                    b'\t' => {
+                        // Alt + Tab: switch focus to next window
+                        if !self.welcome_visible {
+                            let _ = self.handle_wm_action(WmAction::CycleFocus, ctx);
+                        }
+                        return;
+                    }
+                    b'm' | b'M' => {
+                        // Alt + M: toggle full-screen Monocle mode
+                        if !self.welcome_visible {
+                            let _ = self.handle_wm_action(WmAction::ToggleLayout, ctx);
+                        }
+                        return;
+                    }
+                    b'q' => {
+                        // Alt + Q: close active window (or dismiss welcome modal)
+                        if self.welcome_visible {
+                            self.dismiss_welcome_modal(ctx);
+                        } else if let Some(fid) = self.focused_window {
+                            let _ = self.handle_wm_action(WmAction::CloseWindow(fid), ctx);
+                        }
+                        return;
+                    }
+                    b'Q' => {
+                        // Alt + Shift + Q: safe system shutdown
+                        self.initiate_shutdown(ctx);
+                        return;
+                    }
+                    b'[' => {
+                        let mut buf = [0u8; 8];
+                        buf[0] = b'[';
+                        self.esc_state = WmEscState::InCsi { buf, len: 1 };
+                        return;
+                    }
+                    other => {
+                        if !self.welcome_visible {
+                            self.forward_rx_byte(0x1B, ctx);
+                            self.forward_rx_byte(other, ctx);
+                        }
+                        return;
+                    }
+                }
+            }
+
+            WmEscState::InCsi { mut buf, mut len } => {
+                if len < buf.len() {
+                    buf[len] = byte;
+                    len += 1;
+                }
+                if (0x40..=0x7E).contains(&byte) {
+                    self.esc_state = WmEscState::Normal;
+                    // Check `ESC [ 3 ; 7 ~` (Ctrl + Alt + Del in VT/xterm)
+                    if &buf[..len] == b"[3;7~" {
+                        self.initiate_shutdown(ctx);
+                        return;
+                    }
+                    if !self.welcome_visible {
+                        self.forward_rx_byte(0x1B, ctx);
+                        for &b in &buf[..len] {
+                            self.forward_rx_byte(b, ctx);
+                        }
+                    }
+                } else if len >= buf.len() {
+                    self.esc_state = WmEscState::Normal;
+                    if !self.welcome_visible {
+                        self.forward_rx_byte(0x1B, ctx);
+                        for &b in &buf[..len] {
+                            self.forward_rx_byte(b, ctx);
+                        }
+                    }
+                } else {
+                    self.esc_state = WmEscState::InCsi { buf, len };
+                }
+                return;
+            }
+
+            WmEscState::Normal => {
+                if byte == 0x1B {
+                    self.esc_state = WmEscState::SawEsc {
+                        at_us: ctx.now_micros(),
+                    };
+                    return;
+                }
+            }
+        }
+
+        // If the Welcome & Quick-Start Guide modal is active, `Enter` or `Space` dismisses it cleanly.
+        if self.welcome_visible {
+            if matches!(byte, b'\r' | b'\n' | b' ') {
+                self.dismiss_welcome_modal(ctx);
+            }
+            return;
+        }
+
+        // Global single-byte control shortcuts (serial-safe aliases for Alt+M / Alt+Tab):
+        //   Ctrl+T (0x14): toggle Tiling <-> Monocle layout
+        //   Ctrl+N (0x0E): cycle focused window
+        match byte {
+            0x14 => {
+                let _ = self.handle_wm_action(WmAction::ToggleLayout, ctx);
+                return;
+            }
+            0x0E => {
+                let _ = self.handle_wm_action(WmAction::CycleFocus, ctx);
+                return;
+            }
+            _ => {}
+        }
+
+        self.forward_rx_byte(byte, ctx);
     }
 }
 
@@ -770,11 +1461,25 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 self.boot_ticks = ctx.now_ticks();
                 self.latest_ticks = self.boot_ticks;
                 self.clock_hz = ctx.clock_hz().max(1);
-                self.shell_actor = ctx.lookup_actor("shell");
+                self.shell_actor = ctx.lookup_actor(SHELL_ACTOR_NAME);
                 self.dirty = true;
                 // Immediately present Frame 0 showing the 256x256 Mochi boot splash screen!
                 self.render_and_present();
                 ctx.request_kernel_stats();
+
+                // Probe `/.welcomed` on the FAT32 SD card to detect First Boot.
+                if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) {
+                    self.welcome_probe_pending = true;
+                    let _ = ctx.send(
+                        storage_id,
+                        Message::StorageRequest {
+                            reply_to: ctx.self_id(),
+                            cmd: StorageCmd::ReadFile {
+                                path: String::from(FIRST_BOOT_MARKER_PATH),
+                            },
+                        },
+                    );
+                }
             }
 
             Message::CreateWindow {
@@ -829,40 +1534,81 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
             }
 
             Message::SerialRx(byte) => {
-                // Any interactive keystroke immediately dismisses the boot splash into KlastWM.
-                if self.splash_ticks_remaining > 0 {
-                    self.splash_ticks_remaining = 0;
-                    self.dirty = true;
+                self.handle_serial_rx(byte, ctx);
+            }
+
+            Message::ShutdownSyncBarrier => {
+                if self.shutdown_phase == ShutdownPhase::StoppingActors {
+                    self.shutdown_phase = ShutdownPhase::SyncingStorage;
+                    if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) {
+                        let _ = ctx.send(
+                            storage_id,
+                            Message::StorageRequest {
+                                reply_to: ctx.self_id(),
+                                cmd: StorageCmd::FlushAndSync,
+                            },
+                        );
+                    } else {
+                        self.complete_shutdown(ctx);
+                    }
+                }
+            }
+
+            Message::StorageResponse(event) => {
+                if self.shutdown_phase == ShutdownPhase::SyncingStorage {
+                    match event {
+                        StorageEvent::Flushed { .. }
+                        | StorageEvent::Ok { .. }
+                        | StorageEvent::Error { .. } => {
+                            self.complete_shutdown(ctx);
+                        }
+                        _ => {}
+                    }
+                    return;
                 }
 
-                // Global KlastWM keyboard shortcuts work regardless of which window holds focus:
-                //   Ctrl+T (0x14): toggle Tiling <-> Monocle layout
-                //   Ctrl+N (0x0E): cycle focused window
-                match byte {
-                    0x14 => {
-                        let _ = self.handle_wm_action(WmAction::ToggleLayout, ctx);
-                        return;
+                if self.welcome_probe_pending {
+                    self.welcome_probe_pending = false;
+                    match event {
+                        StorageEvent::FileData { .. } => {
+                            // `/.welcomed` already exists on FAT32 — skip automatic popup.
+                            self.welcome_visible = false;
+                        }
+                        StorageEvent::Error { .. } => {
+                            // `/.welcomed` does not exist — First Boot detected!
+                            if self.active {
+                                self.welcome_visible = true;
+                                self.welcome_persist_on_dismiss = true;
+                                self.dirty = true;
+                                ctx.emit_console(
+                                    "[welcome] First-boot Welcome & Quick-Start Guide opened (press Enter, Space, or Esc to dismiss).\n",
+                                );
+                            } else {
+                                // Headless serial mode: emit the cheat-sheet card once to UART and write `/.welcomed`
+                                // immediately so headless keyboard input is not trapped by an invisible modal.
+                                ctx.emit_console(format!(
+                                    "\n{}\nklastos> ",
+                                    format_welcome_guide_card()
+                                ));
+                                if let Some(storage_id) = ctx.lookup_actor(STORAGE_ACTOR_NAME) {
+                                    let _ = ctx.send(
+                                        storage_id,
+                                        Message::StorageRequest {
+                                            reply_to: ctx.self_id(),
+                                            cmd: StorageCmd::WriteFile {
+                                                path: String::from(FIRST_BOOT_MARKER_PATH),
+                                                data: Vec::from(
+                                                    &b"KlastOS first-boot guide acknowledged\n"[..],
+                                                ),
+                                                append: false,
+                                            },
+                                        },
+                                    );
+                                }
+                            }
+                        }
+                        _ => {}
                     }
-                    0x0E => {
-                        let _ = self.handle_wm_action(WmAction::CycleFocus, ctx);
-                        return;
-                    }
-                    _ => {}
-                }
-
-                // Route input byte to the focused interactive window, falling back to `ShellActor`.
-                let focused_owner = self
-                    .focused_window
-                    .and_then(|fid| self.windows.iter().find(|w| w.id == fid))
-                    .filter(|w| w.accepts_input)
-                    .map(|w| w.owner);
-
-                let target = focused_owner
-                    .or_else(|| self.windows.iter().find(|w| w.accepts_input).map(|w| w.owner))
-                    .or_else(|| ctx.lookup_actor("shell"));
-
-                if let Some(dest) = target {
-                    let _ = ctx.send(dest, Message::SerialRx(byte));
                 }
             }
 
@@ -936,6 +1682,18 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
                 }
                 self.tick_counter += 1;
 
+                // Disambiguate standalone `Esc` keypress after `WM_ESC_DISAMBIG_US` (`35 ms`).
+                if let WmEscState::SawEsc { at_us } = self.esc_state
+                    && ctx.now_micros().saturating_sub(at_us) >= WM_ESC_DISAMBIG_US
+                {
+                    self.esc_state = WmEscState::Normal;
+                    if self.welcome_visible {
+                        self.dismiss_welcome_modal(ctx);
+                    } else if self.shutdown_phase == ShutdownPhase::Running {
+                        self.forward_rx_byte(0x1B, ctx);
+                    }
+                }
+
                 if self.splash_ticks_remaining > 0 {
                     self.splash_ticks_remaining -= 1;
                     self.dirty = true;
@@ -988,7 +1746,6 @@ impl<F: FramebufferDevice> Actor for CompositorActor<F> {
             | Message::HttpFetchRequest { .. }
             | Message::HttpFetchResponse { .. }
             | Message::StorageRequest { .. }
-            | Message::StorageResponse(_)
             | Message::StoragePumpBlob
             | Message::FirmwareQueryStatus { .. }
             | Message::FirmwareReload { .. }

@@ -2,30 +2,34 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 KlastOS Contributors
 #
-# Reproducible Blurb.com 5 x 8 in (127 x 203.2 mm) Print-Ready PDF & Cover Build Pipeline
+# Reproducible Blurb.com 6 x 9 in (152.4 x 228.6 mm) Print-Ready PDF & Cover Build Pipeline
 #
 # Modes:
-#   bash tools/build_manual_pdf.sh --all   (default: builds Volume I OS Manual + Volume II KlastScript Manual)
-#   bash tools/build_manual_pdf.sh --os    (builds Volume I: KlastOS System Architecture & User Manual EN & RO)
-#   bash tools/build_manual_pdf.sh --kids  (builds Volume II: Discovering Programming with KlastScript & Mochi EN & RO)
+#   bash tools/build_manual_pdf.sh --all         (default: builds paperback Volume I + Volume II in dist/print/)
+#   bash tools/build_manual_pdf.sh --os          (builds paperback Volume I in dist/print/)
+#   bash tools/build_manual_pdf.sh --kids        (builds paperback Volume II in dist/print/)
+#   bash tools/build_manual_pdf.sh --wireo       (builds Wire-O Softcover Volume I + Volume II in dist/print/wireo/)
+#   bash tools/build_manual_pdf.sh --wireo-os    (builds Wire-O Softcover Volume I in dist/print/wireo/)
+#   bash tools/build_manual_pdf.sh --wireo-kids  (builds Wire-O Softcover Volume II in dist/print/wireo/)
 #
 # Outputs in dist/print/:
 #   Volume I (Technical Reference — Inverted #0D1117 Dark Charcoal Cover):
-#     - dist/print/klastos-system-manual-en-5x8.pdf
-#     - dist/print/klastos-system-manual-ro-5x8.pdf
-#     - dist/print/os-cover-front-en.pdf & .png   (5.25 x 8.25 in = 1575 x 2475 px @ 300 DPI)
-#     - dist/print/os-cover-front-ro.pdf & .png   (5.25 x 8.25 in = 1575 x 2475 px @ 300 DPI)
-#   Volume II (Kids' Educational Edition — Crisp White Cover):
-#     - dist/print/klastscript-manual-en-5x8.pdf
-#     - dist/print/klastscript-manual-ro-5x8.pdf
-#     - dist/print/cover-front-en.pdf & .png      (5.25 x 8.25 in = 1575 x 2475 px @ 300 DPI)
-#     - dist/print/cover-front-ro.pdf & .png      (5.25 x 8.25 in = 1575 x 2475 px @ 300 DPI)
+#     - dist/print/klastos-system-manual-en-6x9.pdf
+#     - dist/print/klastos-system-manual-ro-6x9.pdf
+#     - dist/print/os-cover-front-en.pdf & .png   (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
+#     - dist/print/os-cover-front-ro.pdf & .png   (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
+#   Volume II (Kids' Educational Edition — Warm Light Cover):
+#     - dist/print/klastscript-manual-en-6x9.pdf
+#     - dist/print/klastscript-manual-ro-6x9.pdf
+#     - dist/print/cover-front-en.pdf & .png      (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
+#     - dist/print/cover-front-ro.pdf & .png      (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
 
 set -euo pipefail
 
 MODE="${1:---all}"
 BUILD_OS=0
 BUILD_KIDS=0
+WIREO_MODE=0
 
 case "$MODE" in
     --all)
@@ -38,8 +42,21 @@ case "$MODE" in
     --kids)
         BUILD_KIDS=1
         ;;
+    --wireo)
+        BUILD_OS=1
+        BUILD_KIDS=1
+        WIREO_MODE=1
+        ;;
+    --wireo-os)
+        BUILD_OS=1
+        WIREO_MODE=1
+        ;;
+    --wireo-kids)
+        BUILD_KIDS=1
+        WIREO_MODE=1
+        ;;
     *)
-        echo "[ERROR] Unknown mode '$MODE'. Expected --all, --os, or --kids." >&2
+        echo "[ERROR] Unknown mode '$MODE'. Expected --all, --os, --kids, --wireo, --wireo-os, or --wireo-kids." >&2
         exit 1
         ;;
 esac
@@ -105,63 +122,141 @@ compile_typst_strict() {
 echo "==> Preparing 300 DPI print assets, dark-cover Mochi contour & monochrome vector SVG diagrams..."
 python3 tools/prepare_print_assets.py
 
+# In paperback mode, remove legacy 5x8 interior PDFs; in Wire-O mode, never touch dist/print/*.pdf!
+if [ "$WIREO_MODE" -eq 0 ]; then
+    rm -f dist/print/*-5x8.pdf
+else
+    mkdir -p dist/print/wireo
+fi
+
 PREFLIGHT_PDFS=()
 COVER_PNGS=()
 
-if [ "$BUILD_OS" -eq 1 ]; then
-    echo "==> [Volume I] Generating KlastOS System Architecture & User Manual Typst manuscripts & dark covers..."
-    python3 tools/compile_os_manual_typst.py
+if [ "$WIREO_MODE" -eq 1 ]; then
+    if [ "$BUILD_OS" -eq 1 ]; then
+        echo "==> [Volume I • Wire-O] Generating KlastOS Wire-O Typst manuscripts (>=72 even pages, 22mm gutter) & front/back covers..."
+        python3 tools/compile_os_manual_typst.py --wireo
 
-    echo "==> [Volume I] Compiling Blurb 5x8 interior PDFs & 300 DPI #0D1117 Front Covers (zero-warning mode)..."
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/os-manual-en.typ dist/print/klastos-system-manual-en-5x8.pdf
+        echo "==> [Volume I • Wire-O] Compiling Blurb 6x9 Wire-O interior PDFs & spineless #0D1117 Front/Back Covers..."
+        for lang in en ro; do
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/os-manual-${lang}-wireo.typ" \
+                "dist/print/wireo/klastos-system-manual-${lang}-wireo-6x9.pdf"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/os-manual-ro.typ dist/print/klastos-system-manual-ro-5x8.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/os-cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/os-cover-front-${lang}-wireo.pdf"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/os-cover-front-en.typ dist/print/os-cover-front-en.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/os-cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/os-cover-front-${lang}-wireo.png"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
-        dist/print/build/os-cover-front-en.typ dist/print/os-cover-front-en.png
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/os-cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/os-cover-back-${lang}-wireo.pdf"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/os-cover-front-ro.typ dist/print/os-cover-front-ro.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/os-cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/os-cover-back-${lang}-wireo.png"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
-        dist/print/build/os-cover-front-ro.typ dist/print/os-cover-front-ro.png
+            PREFLIGHT_PDFS+=("dist/print/wireo/klastos-system-manual-${lang}-wireo-6x9.pdf")
+            COVER_PNGS+=(
+                "dist/print/wireo/os-cover-front-${lang}-wireo.png"
+                "dist/print/wireo/os-cover-back-${lang}-wireo.png"
+            )
+        done
+    fi
 
-    PREFLIGHT_PDFS+=("dist/print/klastos-system-manual-en-5x8.pdf" "dist/print/klastos-system-manual-ro-5x8.pdf")
-    COVER_PNGS+=("dist/print/os-cover-front-en.png" "dist/print/os-cover-front-ro.png")
-fi
+    if [ "$BUILD_KIDS" -eq 1 ]; then
+        echo "==> [Volume II • Wire-O] Generating KlastScript & Mochi Wire-O Typst manuscripts (22mm gutter) & front/back covers..."
+        python3 tools/compile_manual_typst.py --wireo
 
-if [ "$BUILD_KIDS" -eq 1 ]; then
-    echo "==> [Volume II] Generating KlastScript & Mochi Typst manuscripts & warm light front covers..."
-    python3 tools/compile_manual_typst.py
+        echo "==> [Volume II • Wire-O] Compiling Blurb 6x9 Wire-O interior PDFs & spineless Warm Light Front/Back Covers..."
+        for lang in en ro; do
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+                "dist/print/build/manual-${lang}-wireo.typ" \
+                "dist/print/wireo/klastscript-manual-${lang}-wireo-6x9.pdf"
 
-    echo "==> [Volume II] Compiling Blurb 5x8 interior PDFs & 300 DPI Warm Light Front Covers (zero-warning mode)..."
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
-        dist/print/build/manual-en.typ dist/print/klastscript-manual-en-5x8.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/cover-front-${lang}-wireo.pdf"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
-        dist/print/build/manual-ro.typ dist/print/klastscript-manual-ro-5x8.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/cover-front-${lang}-wireo.png"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/cover-front-en.typ dist/print/cover-front-en.pdf
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/cover-back-${lang}-wireo.pdf"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
-        dist/print/build/cover-front-en.typ dist/print/cover-front-en.png
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/cover-back-${lang}-wireo.png"
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
-        dist/print/build/cover-front-ro.typ dist/print/cover-front-ro.pdf
+            PREFLIGHT_PDFS+=("dist/print/wireo/klastscript-manual-${lang}-wireo-6x9.pdf")
+            COVER_PNGS+=(
+                "dist/print/wireo/cover-front-${lang}-wireo.png"
+                "dist/print/wireo/cover-back-${lang}-wireo.png"
+            )
+        done
+    fi
+else
+    if [ "$BUILD_OS" -eq 1 ]; then
+        echo "==> [Volume I] Generating KlastOS System Architecture & User Manual Typst manuscripts & dark covers..."
+        python3 tools/compile_os_manual_typst.py
 
-    compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
-        dist/print/build/cover-front-ro.typ dist/print/cover-front-ro.png
+        echo "==> [Volume I] Compiling Blurb 6x9 interior PDFs & 300 DPI #0D1117 Front Covers (zero-warning mode)..."
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/os-manual-en.typ dist/print/klastos-system-manual-en-6x9.pdf
 
-    PREFLIGHT_PDFS+=("dist/print/klastscript-manual-en-5x8.pdf" "dist/print/klastscript-manual-ro-5x8.pdf")
-    COVER_PNGS+=("dist/print/cover-front-en.png" "dist/print/cover-front-ro.png")
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/os-manual-ro.typ dist/print/klastos-system-manual-ro-6x9.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/os-cover-front-en.typ dist/print/os-cover-front-en.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/os-cover-front-en.typ dist/print/os-cover-front-en.png
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/os-cover-front-ro.typ dist/print/os-cover-front-ro.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/os-cover-front-ro.typ dist/print/os-cover-front-ro.png
+
+        PREFLIGHT_PDFS+=("dist/print/klastos-system-manual-en-6x9.pdf" "dist/print/klastos-system-manual-ro-6x9.pdf")
+        COVER_PNGS+=("dist/print/os-cover-front-en.png" "dist/print/os-cover-front-ro.png")
+    fi
+
+    if [ "$BUILD_KIDS" -eq 1 ]; then
+        echo "==> [Volume II] Generating KlastScript & Mochi Typst manuscripts & warm light front covers..."
+        python3 tools/compile_manual_typst.py
+
+        echo "==> [Volume II] Compiling Blurb 6x9 interior PDFs & 300 DPI Warm Light Front Covers (zero-warning mode)..."
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+            dist/print/build/manual-en.typ dist/print/klastscript-manual-en-6x9.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+            dist/print/build/manual-ro.typ dist/print/klastscript-manual-ro-6x9.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/cover-front-en.typ dist/print/cover-front-en.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/cover-front-en.typ dist/print/cover-front-en.png
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/cover-front-ro.typ dist/print/cover-front-ro.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/cover-front-ro.typ dist/print/cover-front-ro.png
+
+        PREFLIGHT_PDFS+=("dist/print/klastscript-manual-en-6x9.pdf" "dist/print/klastscript-manual-ro-6x9.pdf")
+        COVER_PNGS+=("dist/print/cover-front-en.png" "dist/print/cover-front-ro.png")
+    fi
 fi
 
 # Stamp explicit 300 DPI PNG `pHYs` chunk (11811 px/m) onto all rendered cover PNGs
@@ -197,5 +292,5 @@ for arg in sys.argv[1:]:
     stamp_300dpi_phys(Path(arg))
 PY
 
-echo "==> Running Blurb 5x8 Preflight & Spine/Cover Wrap Calculator..."
+echo "==> Running Blurb 6x9 Preflight & Spine/Cover Wrap Calculator..."
 python3 tools/blurb_spine.py "${PREFLIGHT_PDFS[@]}"
