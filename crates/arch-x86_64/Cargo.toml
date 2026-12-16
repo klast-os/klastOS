@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "klastos-arch-x86_64"
+description = "Low-level x86-64 (Long Mode) architecture support for KlastOS: port I/O, GDT/IDT, 8259 PIC, 8254 PIT, IRQ dispatch, ACPI S5 power-off"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]

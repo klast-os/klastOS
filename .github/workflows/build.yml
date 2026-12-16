@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Builds all three bare-metal KlastOS images, runs the no_std dependency check,
-# runs all host-side test suites, and smoke-boots each image in QEMU (TCG).
+# Builds all four bare-metal KlastOS images, runs the no_std dependency check,
+# runs all host-side test suites, and smoke-boots the ARM/RISC-V images in QEMU (TCG).
+# (The x86-64 Limine ISO is built with `make build-t61-iso` locally; CI builds the ELF.)
 
 name: Build & test
 
@@ -28,11 +29,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y llvm lld qemu-system-arm qemu-system-aarch64 qemu-system-riscv64
 
-      # VENDOR_FLAGS= drops the local --offline flag so CI can fetch crates.io deps.
-      - name: Build all three bare-metal images + sd.img
+      - name: Build all bare-metal images + sd.img
         run: make build VENDOR_FLAGS=
 
-      - name: Verify 100% no_std dependency graphs (all three targets)
+      - name: Verify 100% no_std dependency graphs (all four targets)
         run: make check-nostd VENDOR_FLAGS=
 
       - name: Host tests — klastscript examples, services, klast-ai
@@ -73,3 +73,4 @@ jobs:
             kernel.img
             kernel8.img
             klastos-rv2.bin
+            target/x86_64-unknown-none/release/klastos-x86-pc

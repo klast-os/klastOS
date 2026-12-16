@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "klastos-bsp-x86-pc"
+description = "KlastOS Board Support Package for x86-64 legacy BIOS PCs (Limine boot protocol; Lenovo ThinkPad T61 / qemu-system-x86_64)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "klastos-x86-pc"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+klastos-hal.workspace = true
+klastos-kernel.workspace = true
+klastos-services.workspace = true
+klastos-arch-x86_64.workspace = true
+limine.workspace = true
+rand_core.workspace = true

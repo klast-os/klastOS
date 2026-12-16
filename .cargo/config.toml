@@ -45,3 +45,12 @@ rustflags = [
     "-C", "code-model=medium",
     "-C", "link-arg=-Tcrates/bsp-orangepi-rv2/linker.ld",
 ]
+
+# Milestone 8b: x86-64 legacy BIOS PCs (Limine boot protocol; ThinkPad T61 / QEMU)
+# Higher-half kernel linked at 0xFFFFFFFF80000000, physically loaded at 1 MiB (see linker.ld).
+[target.x86_64-unknown-none]
+rustflags = [
+    "-C", "link-arg=-Tcrates/bsp-x86-pc/linker.ld",
+    "-C", "target-cpu=x86-64",
+    "-C", "relocation-model=static",
+]
