@@ -2,8 +2,9 @@
 # KlastOS Build & QEMU Emulation Makefile
 #
 # Supported boards:
-#   - rpi-zero  : Raspberry Pi Zero / Zero W (BCM2835, armv6k-none-eabihf, QEMU -M raspi0)  -> kernel.img
-#   - rpi-zero2 : Raspberry Pi Zero 2 W / 3B+ (BCM2837, aarch64-unknown-none, QEMU -M raspi3b) -> kernel8.img
+#   - rpi-zero     : Raspberry Pi Zero / Zero W (BCM2835, armv6k-none-eabihf, QEMU -M raspi0)  -> kernel.img
+#   - rpi-zero2    : Raspberry Pi Zero 2 W / 3B+ (BCM2837, aarch64-unknown-none, QEMU -M raspi3b) -> kernel8.img
+#   - orangepi-rv2 : Orange Pi RV2 (SpacemiT K1 RV64GCV + RVV 1.0, QEMU riscv64 -M virt)      -> klastos-rv2.bin
 
 PROFILE            ?= release
 BOARD              ?= rpi-zero2
@@ -29,6 +30,15 @@ RPI_ZERO2_PKG      := klastos-bsp-rpi3
 RPI_ZERO2_ELF      := target/aarch64-unknown-none/$(PROFILE_DIR)/klastos-rpi-zero2
 RPI_ZERO2_IMG      := kernel8.img
 QEMU_AARCH64       ?= qemu-system-aarch64
+
+# Target 3: Orange Pi RV2 (SpacemiT K1 64-bit RISC-V RV64GCV + 256-bit RVV 1.0)
+RISCV64_TARGET     := riscv64gc-unknown-none-elf
+ORANGEPI_RV2_PKG   := klastos-bsp-orangepi-rv2
+ORANGEPI_RV2_ELF   := target/riscv64gc-unknown-none-elf/$(PROFILE_DIR)/klastos-orangepi-rv2
+ORANGEPI_RV2_IMG   := klastos-rv2.bin
+QEMU_RISCV64       ?= qemu-system-riscv64
+QEMU_RV64_CPU      ?= rv64,v=true,vlen=256
+QEMU_RV64_ICOUNT   ?= -icount shift=0
 
 # Leave QEMU_DISPLAY empty by default so QEMU opens its native GUI window (Cocoa/GTK/SDL)
 # showing the VideoCore IV framebuffer alongside `-serial stdio`. Pass `QEMU_DISPLAY="-display none"`
@@ -65,6 +75,7 @@ else
 endif
 CARGO_ENV          += CARGO_TARGET_ARMV6K_NONE_EABIHF_LINKER="$(LLD_BIN)"
 CARGO_ENV          += CARGO_TARGET_AARCH64_UNKNOWN_NONE_LINKER="$(LLD_BIN)"
+CARGO_ENV          += CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_LINKER="$(LLD_BIN)"
 
 # Auto-detect objcopy (`rust-objcopy` or `llvm-objcopy`)
 ifneq ($(shell command -v rust-objcopy 2>/dev/null),)
@@ -94,14 +105,15 @@ VENDOR_FLAGS       := $(OFFLINE_FLAG)
 
 SLIP_PIPE          ?= /tmp/klastos_slip
 
-.PHONY: all build sd-img manual-pdf os-manual-pdf wireo-pdf all-docs verify-pages test-examples test-services fetch-firmware fetch-firmware-synthetic \
+.PHONY: all build sd-img manual-pdf os-manual-pdf ai-manual-pdf wireo-pdf all-docs verify-pages test-examples test-services test-ai fetch-firmware fetch-firmware-synthetic \
         rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-net-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
         rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-net-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
+        orangepi-rv2 build-orangepi-rv2 elf-orangepi-rv2 run-riscv64 run-orangepi-rv2 run-elf-riscv64 disasm-orangepi-rv2 \
         run run-net run-elf disasm check-nostd clean
 
 all: build
 
-build: build-rpi-zero build-rpi-zero2 $(SD_IMG)
+build: build-rpi-zero build-rpi-zero2 build-orangepi-rv2 $(SD_IMG)
 
 $(SD_IMG):
 	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
@@ -114,6 +126,9 @@ manual-pdf:
 
 os-manual-pdf:
 	bash tools/build_manual_pdf.sh --os
+
+ai-manual-pdf:
+	bash tools/build_manual_pdf.sh --ai
 
 wireo-pdf:
 	bash tools/build_manual_pdf.sh --wireo
@@ -135,6 +150,10 @@ test-examples:
 test-services:
 	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klastos-services $(VENDOR_FLAGS) \
 		--target-dir $(CURDIR)/target/host-tests --test welcome_and_shutdown
+
+test-ai:
+	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klast-ai $(VENDOR_FLAGS) \
+		--target-dir $(CURDIR)/target/host-tests
 
 fetch-firmware:
 	python3 tools/fetch_firmware.py --dest-dir $(FIRMWARE_DIR) --sd-img $(SD_IMG)
@@ -212,6 +231,46 @@ disasm-rpi-zero2: elf-rpi-zero2
 	@echo "Wrote disassembly to kernel-rpi-zero2.disasm"
 
 # ==============================================================================
+# Orange Pi RV2 (SpacemiT K1, RV64GCV + 256-bit RVV 1.0, QEMU `riscv64 -M virt`)
+# ==============================================================================
+elf-orangepi-rv2:
+	$(CARGO_ENV) cargo build -p $(ORANGEPI_RV2_PKG) --target $(RISCV64_TARGET) $(CARGO_PROFILE_FLAG) $(VENDOR_FLAGS)
+
+$(ORANGEPI_RV2_IMG): elf-orangepi-rv2
+	$(OBJCOPY) --strip-all -O binary $(ORANGEPI_RV2_ELF) $(ORANGEPI_RV2_IMG)
+	@ls -lh $(ORANGEPI_RV2_ELF) $(ORANGEPI_RV2_IMG)
+	@echo "==> Orange Pi RV2 SD U-Boot script: crates/bsp-orangepi-rv2/boot/boot.cmd"
+	@echo "    Compile boot.scr via: mkimage -C none -A riscv -T script -d crates/bsp-orangepi-rv2/boot/boot.cmd boot.scr"
+
+build-orangepi-rv2: $(ORANGEPI_RV2_IMG)
+
+orangepi-rv2: build-orangepi-rv2
+
+run-riscv64: $(ORANGEPI_RV2_IMG) $(SD_IMG)
+	@echo "==> Launching KlastOS RV64GCV (RVV 1.0 VLEN=256) in QEMU (-machine virt) via OpenSBI + ramfb + FAT32 ($(SD_IMG))..."
+	@echo "==> Tip: Run 'ai bench' at klastos> to compare Scalar Rust vs. 256-bit RISC-V RVV 1.0! (Ctrl-A then X exits)"
+	$(QEMU_RISCV64) -machine virt -cpu $(QEMU_RV64_CPU) $(QEMU_RV64_ICOUNT) -m 256M -bios default \
+		-serial stdio $(QEMU_DISPLAY) -no-reboot \
+		-device ramfb \
+		-drive file=$(SD_IMG),format=raw,if=none,id=hd0 \
+		-device virtio-blk-device,drive=hd0 \
+		-kernel $(ORANGEPI_RV2_IMG)
+
+run-orangepi-rv2: run-riscv64
+
+run-elf-riscv64: elf-orangepi-rv2 $(SD_IMG)
+	$(QEMU_RISCV64) -machine virt -cpu $(QEMU_RV64_CPU) $(QEMU_RV64_ICOUNT) -m 256M -bios default \
+		-serial stdio $(QEMU_DISPLAY) -no-reboot \
+		-device ramfb \
+		-drive file=$(SD_IMG),format=raw,if=none,id=hd0 \
+		-device virtio-blk-device,drive=hd0 \
+		-kernel $(ORANGEPI_RV2_ELF)
+
+disasm-orangepi-rv2: elf-orangepi-rv2
+	$(OBJDUMP) -d -S --mattr=+v $(ORANGEPI_RV2_ELF) > kernel-orangepi-rv2.disasm
+	@echo "Wrote disassembly to kernel-orangepi-rv2.disasm"
+
+# ==============================================================================
 # Board-parameterized aliases (`make run` defaults to BOARD=rpi-zero2)
 # ==============================================================================
 run: run-$(BOARD)
@@ -226,7 +285,7 @@ disasm: disasm-$(BOARD)
 # either bare-metal target (with build-std, core/alloc are compiled from
 # rust-src and do not appear as a `std` package).
 check-nostd:
-	@for spec in "$(RPI_ZERO_PKG) $(RPI_ZERO_TARGET)" "$(RPI_ZERO2_PKG) $(RPI_ZERO2_TARGET)"; do \
+	@for spec in "$(RPI_ZERO_PKG) $(RPI_ZERO_TARGET)" "$(RPI_ZERO2_PKG) $(RPI_ZERO2_TARGET)" "$(ORANGEPI_RV2_PKG) $(RISCV64_TARGET)"; do \
 		set -- $$spec; \
 		if $(CARGO_ENV) cargo tree -e normal -p $$1 --target $$2 $(VENDOR_FLAGS) -i std >/dev/null 2>&1; then \
 			echo "FAIL: std leaked into the $$1 ($$2) dependency graph"; exit 1; \
@@ -236,4 +295,4 @@ check-nostd:
 
 clean:
 	cargo clean
-	rm -f $(RPI_ZERO_IMG) $(RPI_ZERO2_IMG) kernel.disasm kernel-rpi-zero.disasm kernel-rpi-zero2.disasm
+	rm -f $(RPI_ZERO_IMG) $(RPI_ZERO2_IMG) $(ORANGEPI_RV2_IMG) kernel.disasm kernel-rpi-zero.disasm kernel-rpi-zero2.disasm kernel-orangepi-rv2.disasm

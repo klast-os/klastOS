@@ -1,0 +1,151 @@
+func blink(pin, times)
+    gpio_mode(pin, "OUTPUT")
+    let i = 0
+    while i < times do
+        gpio_write(pin, 1)
+        sleep_ms(150)
+        gpio_write(pin, 0)
+        sleep_ms(150)
+        i = i + 1
+    end
+end
+
+func blink_fast(pin, count, delay_ms)
+    gpio_mode(pin, "OUTPUT")
+    for step in 1..=count do
+        gpio_write(pin, 1)
+        sleep_ms(delay_ms)
+        gpio_write(pin, 0)
+        sleep_ms(delay_ms)
+    end
+end
+
+func pulse_led(pin, on_ms, off_ms)
+    gpio_mode(pin, "OUTPUT")
+    gpio_write(pin, 1)
+    sleep_ms(on_ms)
+    gpio_write(pin, 0)
+    sleep_ms(off_ms)
+end
+
+func watch_button(btn_pin, led_pin)
+    gpio_mode(btn_pin, "INPUT")
+    gpio_mode(led_pin, "OUTPUT")
+    let polls = 0
+    while polls < 20 do
+        let pressed = gpio_read(btn_pin)
+        if pressed == 1 then
+            gpio_write(led_pin, 1)
+        else
+            gpio_write(led_pin, 0)
+        end
+        sleep_ms(50)
+        polls = polls + 1
+    end
+end
+
+func draw_rings(cx, cy)
+    canvas_open("Concentric Circles")
+    canvas_create(108, 64)
+    geo_axes(54, 32, 10)
+    geo_circle(cx, cy, 8)
+    geo_circle(cx, cy, 16)
+    geo_circle(cx, cy, 24)
+    geo_point(cx, cy, "O")
+    canvas_show()
+end
+
+func draw_orbit(radius)
+    canvas_create(108, 64)
+    geo_axes(54, 32, 8)
+    geo_circle(0, 0, radius)
+    geo_point(0, 0, "C")
+    canvas_show()
+end
+
+func show_oled_card(title, line1, line2)
+    oled_init()
+    oled_clear()
+    oled_rect(0, 0, 128, 64, false)
+    oled_text(4, 4, title)
+    oled_rect(2, 15, 124, 1, true)
+    oled_text(4, 22, line1)
+    oled_text(4, 36, line2)
+    oled_show()
+end
+
+func oled_status(temp_c, hum_pct)
+    oled_init()
+    oled_clear()
+    oled_rect(0, 0, 128, 64, false)
+    oled_text(4, 4, "MOCHI SENSOR")
+    oled_text(4, 20, "Temp: " + str(temp_c) + " C")
+    oled_text(4, 34, "Hum : " + str(hum_pct) + " %")
+    oled_show()
+end
+
+func play_melody(buzzer_pin)
+    tone(buzzer_pin, 523, 140)
+    sleep_ms(40)
+    tone(buzzer_pin, 659, 140)
+    sleep_ms(40)
+    tone(buzzer_pin, 784, 220)
+    no_tone(buzzer_pin)
+end
+
+func sweep_gate(servo_pin)
+    servo_write(servo_pin, 0)
+    sleep_ms(300)
+    servo_write(servo_pin, 90)
+    sleep_ms(500)
+    servo_write(servo_pin, 0)
+end
+
+func scan_distance(trig_pin, echo_pin)
+    let cm = ultrasonic_cm(trig_pin, echo_pin)
+    if cm != null then
+        oled_clear()
+        oled_text(4, 8, "Radar: " + str(cm) + " cm")
+        oled_show()
+    end
+    return cm
+end
+
+func factorial(n)
+    let acc = 1
+    let k = 2
+    while k <= n do
+        acc = acc * k
+        k = k + 1
+    end
+    return acc
+end
+
+func sum_range(limit)
+    let total = 0
+    let i = 1
+    while i <= limit do
+        total = total + i
+        i = i + 1
+    end
+    return total
+end
+
+func led_chase(p1, p2, p3, rounds)
+    gpio_mode(p1, "OUTPUT")
+    gpio_mode(p2, "OUTPUT")
+    gpio_mode(p3, "OUTPUT")
+    let r = 0
+    while r < rounds do
+        gpio_write(p1, 1)
+        sleep_ms(80)
+        gpio_write(p1, 0)
+        gpio_write(p2, 1)
+        sleep_ms(80)
+        gpio_write(p2, 0)
+        gpio_write(p3, 1)
+        sleep_ms(80)
+        gpio_write(p3, 0)
+        r = r + 1
+    end
+end

@@ -24,6 +24,7 @@ and macOS / Linux / Windows SD card mounts without requiring root or external to
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import struct
 import zlib
@@ -57,6 +58,13 @@ Architecture highlights:
 
 Try these shell commands (or press Enter/Space/Esc on first boot to dismiss the Welcome Guide):
   welcome                    (or 'guide' — re-open the Quick-Start Cheat-Sheet window anytime)
+  ai story "Mochi found a glowing"
+  ai code "func blink"       (or press Ctrl+Space inside 'edit /my_app.ks' for inline AI code!)
+  ai bench                   (Cycle 4: benchmark Scalar Rust vs. 256-bit RISC-V RVV 1.0!)
+  ai bigram Mochi            (Cycle 1: cooperative character-level Markov token streaming)
+  ai info /models/mochi_stories.klastai
+  hexdump /models/nano_mochi.klastai 64
+  klast /ai-manual/index.md
   ls /os-manual
   klast /os-manual/index.md
   ls /manual/en
@@ -346,6 +354,80 @@ def collect_dir_files(dir_path: Path) -> list[tuple[str, bytes]]:
     return list(files.items())
 
 
+def build_demo_klastai_bytes() -> bytes:
+    """
+    Constructs a valid `KAI1` v1 `.klastai` binary Nano-Transformer model
+    (`vocab_size=96, dim=64, hidden_dim=128, n_layers=2, n_heads=4, seq_len=128`,
+    88,384 parameters, 94,560 bytes) staged at `/models/nano_mochi.klastai`.
+    """
+    vocab_size = 96
+    dim = 64
+    hidden_dim = 128
+    n_layers = 2
+    n_heads = 4
+    seq_len = 128
+
+    out = bytearray()
+    out.extend(
+        struct.pack(
+            "<4sIIIIIII",
+            b"KAI1",
+            1,
+            vocab_size,
+            dim,
+            hidden_dim,
+            n_layers,
+            n_heads,
+            seq_len,
+        )
+    )
+
+    ones_row = struct.pack(f"<{dim}f", *([1.0] * dim))
+    for _ in range(2 * n_layers + 1):
+        out.extend(ones_row)
+
+    def append_q8_matrix(rows: int, cols: int, phase_seed: int) -> None:
+        scales: list[float] = []
+        q_bytes = bytearray(rows * cols)
+        for r in range(rows):
+            row_vals = [
+                0.25 * math.sin((((r * cols + c) * 17 + phase_seed) % 1024) * 0.012271847)
+                for c in range(cols)
+            ]
+            max_abs = max(abs(v) for v in row_vals)
+            if max_abs == 0.0:
+                scales.append(0.0)
+            else:
+                scales.append(max_abs / 127.0)
+                inv = 127.0 / max_abs
+                base = r * cols
+                for c, val in enumerate(row_vals):
+                    sv = val * inv
+                    q = int(sv + 0.5) if sv >= 0.0 else int(sv - 0.5)
+                    q = max(-127, min(127, q))
+                    q_bytes[base + c] = q & 0xFF
+        out.extend(struct.pack(f"<{rows}f", *scales))
+        out.extend(q_bytes)
+
+    append_q8_matrix(vocab_size, dim, 11)
+    for layer in range(n_layers):
+        bseed = 100 + layer * 97
+        append_q8_matrix(dim, dim, bseed + 1)
+        append_q8_matrix(dim, dim, bseed + 2)
+        append_q8_matrix(dim, dim, bseed + 3)
+        append_q8_matrix(dim, dim, bseed + 4)
+        append_q8_matrix(hidden_dim, dim, bseed + 5)
+        append_q8_matrix(dim, hidden_dim, bseed + 6)
+        append_q8_matrix(hidden_dim, dim, bseed + 7)
+
+    out.extend(b"\x01\n")
+    for code in range(0x20, 0x7F):
+        out.append(1)
+        out.append(code)
+
+    return bytes(out)
+
+
 def collect_firmware_staging_files(firmware_dir: Path | None) -> list[tuple[str, bytes]]:
     files: dict[str, bytes] = {"README.txt": FIRMWARE_README_TXT.encode("utf-8")}
     if firmware_dir is not None and firmware_dir.is_dir():
@@ -537,6 +619,69 @@ def build_fat32_image(output_path: Path, firmware_dir: Path | None = None) -> No
 
     store_bytes(bytes(os_man_dir_entries), min_clusters=1, fixed_first=os_man_dir_first_clus)
 
+    # 1e. Populate `/ai-manual/` tree (`index.md` + `/ai-manual/en/*.md` + `/ai-manual/ro/*.md`)
+    ai_man_root = repo_root / "docs" / "ai-manual"
+    ai_man_top_files = collect_dir_files(ai_man_root)
+    ai_man_dir_first_clus = alloc_chain(1)[0]
+    ai_man_used_sfn: set[bytes] = set()
+    ai_man_dir_entries = bytearray()
+    ai_man_dir_entries.extend(build_dot_entry(b".          ", ai_man_dir_first_clus))
+    ai_man_dir_entries.extend(build_dot_entry(b"..         ", 0))
+
+    ai_man_total_files = 0
+    for sub_lang in ("en", "ro"):
+        sub_files = collect_dir_files(ai_man_root / sub_lang)
+        if not sub_files:
+            continue
+        sub_first_clus = alloc_chain(1)[0]
+        sub_used_sfn: set[bytes] = set()
+        sub_entries = bytearray()
+        sub_entries.extend(build_dot_entry(b".          ", sub_first_clus))
+        sub_entries.extend(build_dot_entry(b"..         ", ai_man_dir_first_clus))
+
+        for fname, fbytes in sub_files:
+            short_11 = derive_short_11(fname, sub_used_sfn)
+            f_clus = store_bytes(fbytes)
+            sub_entries.extend(build_lfn_and_sfn_entries(fname, short_11, f_clus, len(fbytes)))
+            staged_summary.append(f"/ai-manual/{sub_lang}/{fname} ({len(fbytes)} B)")
+            ai_man_total_files += 1
+
+        store_bytes(bytes(sub_entries), min_clusters=1, fixed_first=sub_first_clus)
+        sub_short = derive_short_11(sub_lang, ai_man_used_sfn)
+        ai_man_dir_entries.extend(
+            build_lfn_and_sfn_entries(sub_lang, sub_short, sub_first_clus, 0, is_dir=True)
+        )
+
+    for fname, fbytes in ai_man_top_files:
+        short_11 = derive_short_11(fname, ai_man_used_sfn)
+        f_clus = store_bytes(fbytes)
+        ai_man_dir_entries.extend(build_lfn_and_sfn_entries(fname, short_11, f_clus, len(fbytes)))
+        staged_summary.append(f"/ai-manual/{fname} ({len(fbytes)} B)")
+        ai_man_total_files += 1
+
+    store_bytes(bytes(ai_man_dir_entries), min_clusters=1, fixed_first=ai_man_dir_first_clus)
+
+    # 1f. Populate `/models/` directory (`/models/nano_mochi.klastai` + any local `./models/*.klastai`)
+    models_dir_first_clus = alloc_chain(1)[0]
+    models_used_sfn: set[bytes] = set()
+    models_dir_entries = bytearray()
+    models_dir_entries.extend(build_dot_entry(b".          ", models_dir_first_clus))
+    models_dir_entries.extend(build_dot_entry(b"..         ", 0))
+
+    model_blobs: dict[str, bytes] = {"nano_mochi.klastai": build_demo_klastai_bytes()}
+    local_models_dir = repo_root / "models"
+    if local_models_dir.is_dir():
+        for fname, fbytes in collect_dir_files(local_models_dir):
+            model_blobs[fname] = fbytes
+
+    for fname, fbytes in sorted(model_blobs.items()):
+        short_11 = derive_short_11(fname, models_used_sfn)
+        f_clus = store_bytes(fbytes)
+        models_dir_entries.extend(build_lfn_and_sfn_entries(fname, short_11, f_clus, len(fbytes)))
+        staged_summary.append(f"/models/{fname} ({len(fbytes)} B)")
+
+    store_bytes(bytes(models_dir_entries), min_clusters=1, fixed_first=models_dir_first_clus)
+
     # 2. Populate Root Directory (`/` @ ROOT_CLUSTER = 2)
     root_used_sfn: set[bytes] = set()
     root_dir_bytes = bytearray()
@@ -559,6 +704,16 @@ def build_fat32_image(output_path: Path, firmware_dir: Path | None = None) -> No
     os_man_short = derive_short_11("os-manual", root_used_sfn)
     root_dir_bytes.extend(
         build_lfn_and_sfn_entries("os-manual", os_man_short, os_man_dir_first_clus, 0, is_dir=True)
+    )
+
+    ai_man_short = derive_short_11("ai-manual", root_used_sfn)
+    root_dir_bytes.extend(
+        build_lfn_and_sfn_entries("ai-manual", ai_man_short, ai_man_dir_first_clus, 0, is_dir=True)
+    )
+
+    models_short = derive_short_11("models", root_used_sfn)
+    root_dir_bytes.extend(
+        build_lfn_and_sfn_entries("models", models_short, models_dir_first_clus, 0, is_dir=True)
     )
 
     seed_files = [
@@ -667,6 +822,8 @@ def build_fat32_image(output_path: Path, firmware_dir: Path | None = None) -> No
     print(
         f"[mkfat32] Created {output_path} ({TOTAL_BYTES // (1024 * 1024)} MiB MBR+FAT32, "
         f"{total_clusters} clusters, /welcome.txt, /bookmarks.md, "
+        f"/models/ [{len(model_blobs)} models], "
+        f"/ai-manual/ [{ai_man_total_files} files], "
         f"/os-manual/ [{os_man_total_files} files], "
         f"/manual/ [{len(man_files)} chapters], "
         f"/examples/{{en,ro}}/ [{ex_total} scripts], /firmware/ [{len(fw_files)} files])"

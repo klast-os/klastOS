@@ -83,6 +83,10 @@ manual-pdf:
 os-manual-pdf:
     make os-manual-pdf
 
+# Build Blurb 6x9 Paperback PDFs for Volume III (AI Demystified: Nano-Transformer EN/RO)
+ai-manual-pdf:
+    make ai-manual-pdf
+
 # Build Blurb 6x9 Wire-O Lay-Flat Softcover PDFs & Front/Back Covers (dist/print/wireo/)
 wireo-pdf:
     make wireo-pdf

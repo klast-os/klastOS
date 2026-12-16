@@ -1,0 +1,27 @@
+Mochi found a glowing lantern under the old oak tree beside the workshop. Inside the glass globe danced a tiny blue spark that hummed a gentle tune whenever Mochi purred. Mochi nudged the brass handle with a soft paw, and a hidden map of starlight appeared across the mossy stones. Following the shimmering trail past three sleepy fireflies, Mochi discovered a brass key that unlocked the secret garden gate.
+
+Mochi found a glowing crystal pebble near the quiet brook at twilight. When Mochi tapped the smooth pebble twice, warm golden light rippled over the water and woke a friendly clockwork frog. The little frog bowed politely and shared a riddle: "I have no wings, yet I fly across wires at the speed of light. What am I?" Mochi flicked one whisker and smiled, knowing the answer was an electric signal!
+
+Mochi found a glowing firefly resting on the windowsill of the cozy cabin. Outside, silver raindrops drummed softly on the roof while Mochi watched green LEDs blink across the wooden workbench. The firefly blinked three short flashes, three long flashes, and three short flashes in reply. Mochi purred happily and blinked the desk lamp back in friendly Morse code until dawn painted the hills rose and gold.
+
+Once upon a breezy autumn evening, Mochi climbed onto the warm wooden workbench to inspect a basket of colorful jumper wires. Red wires carried power, black wires led home to ground, and yellow wires whispered gentle pulses to a tiny buzzer. Mochi arranged the stray resistors by their painted stripes so the young inventor would find everything tidy in the morning.
+
+In the attic observatory, Mochi discovered a brass telescope aimed at the bright winter constellations. Looking through the clear glass lens, Mochi counted seven twinkling stars shaped like a silver teacup. Beside the notebook lay a folded paper riddle: "I remember every word spoken before me, shining spotlights backward to connect who did what. What am I?" Mochi tapped the page proudly: Self-Attention!
+
+Mochi walked quietly through the sunlit meadow where wildflowers swayed like tiny bells. A curious robin hopped onto a fence post and asked where the sweetest blackberries grew. Mochi pointed a white-tipped tail toward the sunny stone wall behind the orchard, where ripe berries glistened like dark rubies in the morning dew.
+
+Deep inside the friendly robot library, Mochi found a shelf of pocket storybooks bound in indigo cloth. Each book held a tiny compass drawn in amber ink on its cover. When Mochi opened Volume Three, a paper carousel unfolded to show thirty-two little messengers carrying numbers side by side across a bridge of silicon.
+
+Riddle: I have forty metal pins standing in two neat rows, I blink bright green lamps when you ask politely, and I never forget to guard my serial bus. What am I? Answer: The GPIO header on Mochi's favorite bare-metal board!
+
+Riddle: I speak only one small piece at a time, adding each new word to my own window before rolling weighted dice again. What am I? Answer: A friendly next-token language model!
+
+Riddle: I shrink heavy thirty-two-bit numbers down into tidy eight-bit footsteps so whole stories fit inside a pocket SD card. What am I? Answer: Symmetric INT8 quantization!
+
+Mochi heard a soft chime ringing from the garden greenhouse just after sunrise. Trotting along the stepping stones, Mochi found a miniature weather station built from a blue sensor and a crisp pocket OLED screen. Across the tiny screen marched white pixel letters reading twenty-two degrees and clear skies—perfect weather for a sunny nap on the porch!
+
+One snowy afternoon, Mochi watched snowflakes drift past the round attic window. Every snowflake had six delicate branches, yet no two patterns were ever quite alike. Curl up beside the warm radiator, Mochi dreamed of sailing a paper boat across a calm sea of starlight toward an island of friendly blinking beacons.
+
+Mochi found a glowing amber acorn tucked beneath a pile of crisp maple leaves. Holding the warm acorn close, Mochi illuminated the winding forest path for a lost hedgehog carrying a bundle of twigs. Together they walked safely back to the hollow willow tree, where hot berry tea and honey biscuits waited by the hearth.
+
+Whenever the workshop grew quiet at midnight, Mochi patrolled the shelves like a gentle guardian. From the Raspberry Pi Zero in its clear case to the Orange Pi RV2 humming softly beside the monitor, every little board blinked a single reassuring heartbeat LED before drifting off to sleep.
