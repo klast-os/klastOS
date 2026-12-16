@@ -254,10 +254,13 @@ pub mod sbi {
 
 /// Low-level RV64GC + RVV 1.0 barrier, clock, cycle-counter, and vector-capability intrinsics.
 pub mod cpu {
+    #[cfg_attr(not(target_arch = "riscv64"), allow(unused_imports))]
     use super::{
         AtomicU8, Ordering, PROBE_TRAP_ACTIVE, PROBE_TRAP_TRIGGERED, SSTATUS_VS_MASK, sbi,
     };
 
+    // Only mutated by riscv64-only probe code; silence dead-code on host builds.
+    #[cfg_attr(not(target_arch = "riscv64"), allow(dead_code))]
     static CYCLE_CSR_MODE: AtomicU8 = AtomicU8::new(0); // 0 = unprobed, 1 = rdcycle ok, 2 = fallback rdtime
 
     /// Full I/O and memory ordering fence (`fence iorw, iorw`) across normal RAM and MMIO registers.

@@ -27,7 +27,7 @@
 
 **KlastOS** is a clean-room operating system written from scratch in `#![no_std]` Rust (Edition 2024) under the **GNU General Public License v3.0 (`GPL-3.0-only`)**. It discards POSIX legacy—no `fork()`, no integer file descriptors, and no shared-memory multi-threading with mutexes—in favor of **strict actor isolation** over bounded typed IPC mailboxes.
 
-In under **1 MiB** (`kernel8.img` on 64-bit AArch64, `kernel.img` on 32-bit ARMv6), KlastOS boots directly into a double-buffered graphical desktop featuring its own tiling/monocle window compositor (`KlastWM`) with a first-boot **Welcome & Quick-Start Guide**, an embedded educational programming language & physical-computing runtime (**KlastScript** + `GpioActor` for servos, piezo audio, ultrasonic sonar, DHT sensors, and I2C OLED displays), four classic arcade games (`ArcadeActor`), a `smoltcp` + `embedded-tls` **TLS 1.3** network stack seeded by hardware TRNG, a persistent **FAT32** SD/EMMC storage service with orderly **`shutdown` / `FlushAndSync`** protection, a Plan 9 Acme-inspired modal text editor (`KlastEdit`), and a privacy-hardened native HTML/Markdown reader (`KlastBrowser`).
+In about **1 MiB** per image (`kernel8.img` on 64-bit AArch64, `kernel.img` on 32-bit ARMv6, `klastos-rv2.bin` on RV64), KlastOS boots directly into a double-buffered graphical desktop featuring its own tiling/monocle window compositor (`KlastWM`) with a first-boot **Welcome & Quick-Start Guide**, an embedded educational programming language & physical-computing runtime (**KlastScript** + `GpioActor` for servos, piezo audio, ultrasonic sonar, DHT sensors, and I2C OLED displays), four classic arcade games (`ArcadeActor`), a `smoltcp` + `embedded-tls` **TLS 1.3** network stack seeded by hardware TRNG, a persistent **FAT32** SD/EMMC storage service with orderly **`shutdown` / `FlushAndSync`** protection, a Plan 9 Acme-inspired modal text editor (`KlastEdit`), and a privacy-hardened native HTML/Markdown reader (`KlastBrowser`).
 
 ---
 
@@ -95,8 +95,8 @@ See the bilingual [OS manual](docs/os-manual) (EN/RO) for the full rationale.
 | **Milestone 5** | Persistent Storage (`StorageActor`, EMMC/SD, FAT32, `ReadBlob`) + CLI & `top` | ARMv6K & AArch64 | **Implemented** |
 | **Milestone 6** | Modal Editor (`KlastEdit` + Acme Tag Bar), `KlastBrowserActor` & `klastfetch` | ARMv6K & AArch64 | **Implemented** |
 | **Milestone 7** | Native `CYW43430` / `CYW43436` SDIO Wi-Fi Driver (`ReadBlob` sequencer ready) | Pi Zero W & Pi Zero 2 W | **Pipeline Ready** |
+| **Milestone 8** | Orange Pi RV2 (SpacemiT K1, RV64GCV + RVV 1.0) + `AiActor` / `klast-ai` INT8 Nano-Transformer, QEMU `virt` | RV64GC (`riscv64gc-unknown-none-elf`) | **Implemented** |
 | **Future** | Allwinner H3 BSP (Orange Pi PC Plus) | ARMv7-A (`armv7a-none-eabihf`) | Planned |
-| **Future** | 64-bit RISC-V SBCs & QEMU `virt` | RV64GC (`riscv64gc-unknown-none-elf`) | Planned |
 
 ---
 
@@ -179,14 +179,16 @@ git clone --recurse-submodules https://github.com/klast-os/klastOS.git
 git submodule update --init --recursive
 ```
 
-### 1. Build Both Targets (`kernel.img` + `kernel8.img`)
+Submodules are pinned by commit SHA; `vendor/klastwm` is additionally tagged `v0.2.0` upstream — when updating a submodule, prefer moving the pin to a release tag.
+
+### 1. Build All Targets (`kernel.img` + `kernel8.img` + `klastos-rv2.bin`)
 
 During `cargo build`, `crates/gfx/build.rs` watches `../../assets/klastos_logo.jpeg` and automatically generates `klastos_logo_256.alpha` and `klastos_logo_96.alpha` in Cargo's `OUT_DIR`:
 
 ```sh
-make build              # Builds ARMv6 kernel.img + AArch64 kernel8.img (both under 1 MiB)
+make build              # Builds ARMv6 kernel.img + AArch64 kernel8.img + RV64 klastos-rv2.bin (~1 MiB each)
 make fetch-firmware     # Optional: populates /firmware/ on sd.img with CYW43430 & CYW43436 blobs
-make check-nostd        # Verifies 100% #![no_std] dependency graph across both targets
+make check-nostd        # Verifies 100% #![no_std] dependency graph across all three targets
 ```
 
 ### 2. Launch Graphical Desktop + UART Shell in QEMU

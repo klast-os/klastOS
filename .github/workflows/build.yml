@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Builds all three bare-metal KlastOS images, runs the no_std dependency check,
+# runs all host-side test suites, and smoke-boots each image in QEMU (TCG).
+
+name: Build & test
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository (with vendor submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install rust-src, LLVM tools and QEMU
+        run: |
+          rustup component add rust-src
+          sudo apt-get update
+          sudo apt-get install -y llvm lld qemu-system-arm qemu-system-aarch64 qemu-system-riscv64
+
+      # VENDOR_FLAGS= drops the local --offline flag so CI can fetch crates.io deps.
+      - name: Build all three bare-metal images + sd.img
+        run: make build VENDOR_FLAGS=
+
+      - name: Verify 100% no_std dependency graphs (all three targets)
+        run: make check-nostd VENDOR_FLAGS=
+
+      - name: Host tests — klastscript examples, services, klast-ai
+        run: |
+          make test-examples VENDOR_FLAGS=
+          make test-services VENDOR_FLAGS=
+          make test-ai VENDOR_FLAGS=
+
+      - name: Host tests — vendor core crates (zero-dependency, offline-safe)
+        run: |
+          cd /tmp
+          cargo test --manifest-path "$GITHUB_WORKSPACE/vendor/klast/Cargo.toml" -p klast-core --offline --target-dir /tmp/vendor-tests
+          cargo test --manifest-path "$GITHUB_WORKSPACE/vendor/klastwm/Cargo.toml" -p klastwm-core --no-default-features --offline --target-dir /tmp/vendor-tests
+
+      - name: QEMU smoke boot — AArch64 (raspi3b, kernel8.img)
+        run: |
+          { sleep 15; printf 'ps\n'; sleep 5; } | timeout 90 qemu-system-aarch64 -M raspi3b -display none -serial stdio -sd sd.img -no-reboot -kernel kernel8.img > /tmp/boot-aarch64.log 2>&1 || true
+          grep -q "Active actors" /tmp/boot-aarch64.log || { cat /tmp/boot-aarch64.log; exit 1; }
+          echo "AArch64 smoke boot OK"
+
+      - name: QEMU smoke boot — ARMv6 (raspi0, kernel.img)
+        run: |
+          { sleep 15; printf 'ps\n'; sleep 5; } | timeout 90 qemu-system-arm -M raspi0 -display none -serial stdio -sd sd.img -no-reboot -kernel kernel.img > /tmp/boot-armv6.log 2>&1 || true
+          grep -q "Active actors" /tmp/boot-armv6.log || { cat /tmp/boot-armv6.log; exit 1; }
+          echo "ARMv6 smoke boot OK"
+
+      - name: QEMU smoke boot — RV64GCV + RVV 1.0 (virt, klastos-rv2.bin)
+        run: |
+          { sleep 20; printf 'ps\n'; sleep 5; } | timeout 120 qemu-system-riscv64 -machine virt -cpu rv64,v=true,vlen=256 -m 256M -bios default -display none -serial stdio -no-reboot -device ramfb -drive file=sd.img,format=raw,if=none,id=hd0 -device virtio-blk-device,drive=hd0 -kernel klastos-rv2.bin > /tmp/boot-rv64.log 2>&1 || true
+          grep -q "Active actors" /tmp/boot-rv64.log || { cat /tmp/boot-rv64.log; exit 1; }
+          echo "RV64 smoke boot OK"
+
+      - name: Upload kernel images
+        uses: actions/upload-artifact@v4
+        with:
+          name: klastos-images
+          path: |
+            kernel.img
+            kernel8.img
+            klastos-rv2.bin

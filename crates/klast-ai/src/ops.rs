@@ -391,10 +391,16 @@ pub fn dot_product_i8_scalar(a: &[i8], b: &[i8]) -> i32 {
 ///    `i16 * i16 -> i32` multiply-accumulates directly into `v8..v11` with zero `i16` overflow!).
 /// 3. After the loop, a single **`vredsum.vs`** horizontally sums all `32` `INT32` lanes into `v12[0]`
 ///    and `vmv.x.s` transfers the exact `i32` total back to a general-purpose scalar register.
+///
+/// # Safety
+/// The caller must guarantee that the hart executes with `sstatus.VS != Off` on an
+/// RVV 1.0-capable machine (the BSP verifies this via `probe_rvv_vlen_bits()` before
+/// enabling [`DotBackend::Rvv10`]); executing vector instructions with VS=Off traps.
+/// `a` and `b` must have equal length (asserted).
 #[cfg(target_arch = "riscv64")]
 #[allow(unsafe_code)]
 #[inline]
-pub fn dot_product_i8_rvv(a: &[i8], b: &[i8]) -> i32 {
+pub unsafe fn dot_product_i8_rvv(a: &[i8], b: &[i8]) -> i32 {
     assert_eq!(
         a.len(),
         b.len(),
@@ -461,11 +467,15 @@ pub fn dot_product_i8_rvv(a: &[i8], b: &[i8]) -> i32 {
 /// Dispatches `sum(a[i] * b[i])` to [`dot_product_i8_rvv`] (when [`DotBackend::Rvv10`] is active on
 /// `riscv64`) or [`dot_product_i8_scalar`].
 #[inline]
+#[cfg_attr(target_arch = "riscv64", allow(unsafe_code))]
 pub fn dot_product_i8(a: &[i8], b: &[i8]) -> i32 {
     #[cfg(target_arch = "riscv64")]
     {
         if active_dot_backend() == DotBackend::Rvv10 {
-            return dot_product_i8_rvv(a, b);
+            // SAFETY: `DotBackend::Rvv10` is only enabled by the BSP after
+            // `probe_rvv_vlen_bits()` confirmed an RVV 1.0 hart with `sstatus.VS != Off`,
+            // so the vector instructions cannot trap; slice lengths are asserted equal.
+            return unsafe { dot_product_i8_rvv(a, b) };
         }
     }
     dot_product_i8_scalar(a, b)
@@ -476,6 +486,7 @@ pub fn dot_product_i8(a: &[i8], b: &[i8]) -> i32 {
 /// 1. Quantizes the input activation `x` (`len == w.cols`) once into caller-supplied `x_q_scratch`.
 /// 2. For every output row `r in 0..w.rows`, computes the `INT8` dot product via the active
 ///    [`DotBackend`] (`Scalar` or `RISC-V RVV 1.0`) and rescales once by `w.scales[r] * x_scale`.
+#[cfg_attr(target_arch = "riscv64", allow(unsafe_code))]
 pub fn matmul_q8(
     out: &mut [f32],
     x: &[f32],
@@ -501,7 +512,9 @@ pub fn matmul_q8(
         for (r, out_slot) in out.iter_mut().enumerate() {
             let row_offset = r * w.cols;
             let w_row = &w.data[row_offset..row_offset + w.cols];
-            let acc_i32 = dot_product_i8_rvv(w_row, x_q);
+            // SAFETY: `DotBackend::Rvv10` is only enabled after the BSP probed RVV 1.0
+            // (`sstatus.VS != Off`), and `w_row`/`x_q` both have length `w.cols`.
+            let acc_i32 = unsafe { dot_product_i8_rvv(w_row, x_q) };
             *out_slot = (acc_i32 as f32) * (w.scales[r] * x_scale);
         }
         return;
