@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 328" width="540" height="328">
+  <rect x="1" y="1" width="538" height="326" rx="7" fill="#FFFFFF" stroke="#132B4C" stroke-width="1.4"/>
+  <text x="270" y="21" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="10.0" text-anchor="middle" fill="#0F223D">Cycle 4 — Orange Pi RV2 (SpacemiT K1) Hardware, S-Mode Boot &amp; 256-Bit RVV 1.0</text>
+
+  <!-- Left Panel: Orange Pi RV2 Board Diagram -->
+  <rect x="12" y="32" width="286" height="284" rx="5" fill="#FAFBFD" stroke="#132B4C" stroke-width="1.2"/>
+  <text x="155" y="47" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.8" text-anchor="middle" fill="#0F223D">1. Orange Pi RV2 Hardware Layout &amp; 3.3V Debug Wiring</text>
+
+  <!-- PCB Silhouette -->
+  <rect x="24" y="56" width="262" height="210" rx="9" fill="#0F3D33" stroke="#062820" stroke-width="1.6"/>
+  <!-- 4 Gold Mounting Holes -->
+  <circle cx="35" cy="67" r="4.5" fill="#FAFBFD" stroke="#F59E0B" stroke-width="2.0"/>
+  <circle cx="275" cy="67" r="4.5" fill="#FAFBFD" stroke="#F59E0B" stroke-width="2.0"/>
+  <circle cx="35" cy="255" r="4.5" fill="#FAFBFD" stroke="#F59E0B" stroke-width="2.0"/>
+  <circle cx="275" cy="255" r="4.5" fill="#FAFBFD" stroke="#F59E0B" stroke-width="2.0"/>
+
+  <!-- 26-Pin GPIO Header along top edge -->
+  <rect x="42" y="70" width="192" height="21" rx="2.5" fill="#1E293B" stroke="#94A3B8" stroke-width="0.9"/>
+  <circle cx="50" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="50" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="64" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="64" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="78" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="78" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="92" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="92" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="106" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="106" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="120" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="120" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="134" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="134" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="148" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="148" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="162" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="162" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="176" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="176" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="190" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="190" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="204" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="204" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="218" cy="76" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/><circle cx="218" cy="85" r="2.7" fill="#FBBF24" stroke="#78350F" stroke-width="0.6"/>
+  <text x="138" y="101" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#A7F3D0">26-Pin 3.3V GPIO Header (I2C / SPI / PWM — GpioActor)</text>
+
+  <!-- Left Edge Connectors: USB-C 5V & HDMI -->
+  <rect x="18" y="116" width="58" height="26" rx="3" fill="#334155" stroke="#E2E8F0" stroke-width="1.1"/>
+  <text x="47" y="132" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#FDE68A">USB-C 5V/3A</text>
+
+  <rect x="18" y="156" width="68" height="28" rx="3" fill="#1E293B" stroke="#38BDF8" stroke-width="1.1"/>
+  <text x="52" y="173" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" text-anchor="middle" fill="#BAE6FD">HDMI (simplefb)</text>
+
+  <!-- Center SpacemiT K1 SoC + LPDDR4X -->
+  <rect x="93" y="112" width="124" height="76" rx="5" fill="#0F172A" stroke="#F59E0B" stroke-width="1.5"/>
+  <text x="155" y="131" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.6" text-anchor="middle" fill="#FDE68A">SpacemiT K1</text>
+  <text x="155" y="146" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#E2E8F0">8 × X60 RISC-V Cores (rv64gcv)</text>
+  <text x="155" y="159" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.0" text-anchor="middle" fill="#38BDF8">256-Bit RVV 1.0 (32 × INT8)</text>
+  <rect x="108" y="166" width="94" height="15" rx="2.5" fill="#1E293B" stroke="#64748B" stroke-width="0.8"/>
+  <text x="155" y="176" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.9" text-anchor="middle" fill="#CBD5E1">LPDDR4X @ 0x8000_0000</text>
+
+  <!-- Right-Side Dedicated 3-Pin 3.3V Debug UART0 Header -->
+  <rect x="224" y="114" width="54" height="74" rx="4" fill="#1E293B" stroke="#F59E0B" stroke-width="1.2"/>
+  <text x="251" y="126" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.0" text-anchor="middle" fill="#FDE68A">UART0</text>
+  <circle cx="236" cy="140" r="3.6" fill="#0F172A" stroke="#94A3B8" stroke-width="1.0"/>
+  <text x="257" y="142.5" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.2" text-anchor="middle" fill="#E2E8F0">GND</text>
+  <circle cx="236" cy="156" r="3.6" fill="#0EA5E9" stroke="#BAE6FD" stroke-width="1.0"/>
+  <text x="257" y="158.5" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.2" text-anchor="middle" fill="#7DD3FC">RX</text>
+  <circle cx="236" cy="172" r="3.6" fill="#D97724" stroke="#FDE68A" stroke-width="1.0"/>
+  <text x="257" y="174.5" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.2" text-anchor="middle" fill="#FDBA74">TX</text>
+
+  <!-- Bottom Edge microSD Boot Slot -->
+  <rect x="44" y="202" width="222" height="44" rx="4" fill="#1E293B" stroke="#A7F3D0" stroke-width="1.1"/>
+  <text x="155" y="219" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#A7F3D0">microSD Boot Slot (MMC0)</text>
+  <text x="155" y="234" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.9" text-anchor="middle" fill="#E2E8F0">microSD (FAT32): boot.scr + klastos-rv2.bin + /models/</text>
+
+  <!-- Bottom Safety Callout Strip -->
+  <rect x="20" y="273" width="270" height="35" rx="4" fill="#FFF4E0" stroke="#D97724" stroke-width="1.1"/>
+  <text x="155" y="287" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.6" text-anchor="middle" fill="#7C2D12">3-Pin Debug UART0 (115200 8N1) @ 0xD401_7000</text>
+  <text x="155" y="300" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#9A3412">3.3V TTL ONLY — Cross TX ↔ RX (Never connect 5V!)</text>
+
+  <!-- Right-Top Panel: OpenSBI -> U-Boot -> klastOS Boot Flow -->
+  <rect x="308" y="32" width="220" height="162" rx="5" fill="#F8FAFC" stroke="#132B4C" stroke-width="1.2"/>
+  <text x="418" y="47" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.8" text-anchor="middle" fill="#0F223D">2. OpenSBI + U-Boot -> klastOS</text>
+
+  <rect x="318" y="55" width="200" height="30" rx="4" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.1"/>
+  <text x="418" y="67" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.8" text-anchor="middle" fill="#0F223D">Stage 1: OpenSBI (M-Mode)</text>
+  <text x="418" y="79" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.8" text-anchor="middle" fill="#475569">0x8000_0000 | M-mode SBI (DBCN/SRST)</text>
+
+  <line x1="418" y1="85" x2="418" y2="95" stroke="#132B4C" stroke-width="1.4"/>
+  <polygon points="418,98 414.5,92.5 421.5,92.5" fill="#132B4C"/>
+
+  <rect x="318" y="99" width="200" height="30" rx="4" fill="#ECF6F8" stroke="#1B6B7A" stroke-width="1.1"/>
+  <text x="418" y="111" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.8" text-anchor="middle" fill="#0D434F">Stage 2: U-Boot (boot.scr)</text>
+  <text x="418" y="123" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.8" text-anchor="middle" fill="#334155">fatload klastos-rv2.bin + HDMI DTB</text>
+
+  <line x1="418" y1="129" x2="418" y2="140" stroke="#D97724" stroke-width="1.5"/>
+  <polygon points="418,143 414.5,137.5 421.5,137.5" fill="#D97724"/>
+
+  <rect x="318" y="144" width="200" height="40" rx="4" fill="#0F223D" stroke="#D97724" stroke-width="1.4"/>
+  <text x="418" y="159" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#FDE68A">Stage 3: klastos-rv2.bin (S-Mode)</text>
+  <text x="418" y="174" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.8" text-anchor="middle" fill="#BAE6FD">0x8020_0000 | FS+VS=0x2200 + AiActor</text>
+
+  <!-- Right-Bottom Panel: Live RVV 1.0 Speedup -->
+  <rect x="308" y="202" width="220" height="114" rx="5" fill="#FDF9F1" stroke="#D9A760" stroke-width="1.2"/>
+  <text x="418" y="217" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.6" text-anchor="middle" fill="#783607">3. Live 'ai bench' (385K INT8 MACs/tok)</text>
+
+  <!-- Scalar Bar -->
+  <text x="318" y="234" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" fill="#334155">Scalar Rust (1× i8)</text>
+  <rect x="318" y="238" width="146" height="14" rx="2.5" fill="#94A3B8"/>
+  <text x="470" y="248" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.0" fill="#334155">3.03M cyc</text>
+
+  <!-- RVV 1.0 Bar (146 / 6.41 = 23 px!) -->
+  <text x="318" y="266" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" fill="#0D434F">RVV 1.0 (32× i8 vwmacc.vv)</text>
+  <rect x="318" y="270" width="24" height="14" rx="2.5" fill="#D97724"/>
+  <text x="348" y="280" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.2" fill="#9A3412">473K cyc  (2,116 tok/s)</text>
+
+  <rect x="318" y="291" width="200" height="18" rx="3" fill="#ECFDF5" stroke="#059669" stroke-width="1.0"/>
+  <text x="418" y="303" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#065F46">Bit-Exact INT32 Parity: PASS (6.41× Speedup!)</text>
+</svg>

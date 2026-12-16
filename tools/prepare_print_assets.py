@@ -13,6 +13,7 @@ Uses macOS `/usr/bin/sips` for BMP decoding/resizing and a deterministic pure-Py
 
 from __future__ import annotations
 
+from collections import deque
 import math
 import struct
 import subprocess
@@ -20,6 +21,7 @@ import tempfile
 import zlib
 from pathlib import Path
 
+from generate_ai_svgs import generate_ai_svgs
 from generate_electronics_svgs import generate_electronics_svgs
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -226,6 +228,124 @@ def write_rgb_300dpi_png(dest: Path, width: int, height: int, rgb_rows: list[byt
     dest.write_bytes(png_bytes)
 
 
+def write_rgba_300dpi_png(dest: Path, width: int, height: int, rgba_rows: list[bytes]) -> None:
+    """Writes an 8-bit truecolor+alpha RGBA PNG (`color_type = 6`) with explicit 300 DPI `pHYs` metadata."""
+    assert len(rgba_rows) == height
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    phys = struct.pack(">IIB", PPM_300_DPI, PPM_300_DPI, 1)
+
+    raw = bytearray()
+    for row in rgba_rows:
+        assert len(row) == width * 4
+        raw.append(0)
+        raw.extend(row)
+
+    compressed = zlib.compress(bytes(raw), level=9)
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + png_chunk(b"IHDR", ihdr)
+        + png_chunk(b"pHYs", phys)
+        + png_chunk(b"IDAT", compressed)
+        + png_chunk(b"IEND", b"")
+    )
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(png_bytes)
+
+
+def build_ai_cover_logo_rgba_rows(width: int, rgb_rows: list[bytes]) -> list[bytes]:
+    """Renders `assets/klastos_logo.jpeg` as a 300 DPI RGBA centerpiece for Volume III's cover:
+    - Exterior paper outside Mochi's outer badge contour & `klastOS` wordmark is flood-filled to
+      `alpha = 0` (transparent) so the blueprint grid and neural constellation shine seamlessly around Mochi.
+    - Interior fill inside Mochi's body stays opaque `#0B192C` so background lines never cut across Mochi's face.
+    - Mochi's crisp contour lines, raised paws, upturned eyes, and `klastOS` lettering render in `#F4F7FB` ivory.
+    """
+    height = len(rgb_rows)
+    bg_r, bg_g, bg_b = 0x0B, 0x19, 0x2C
+    fg_r, fg_g, fg_b = 0xF4, 0xF7, 0xFB
+
+    # 1. Precompute luminance grid (0..255)
+    lum_grid = bytearray(width * height)
+    for y, row in enumerate(rgb_rows):
+        base = y * width
+        for x in range(width):
+            r = row[x * 3]
+            g = row[x * 3 + 1]
+            b = row[x * 3 + 2]
+            lum_grid[base + x] = (54 * r + 183 * g + 19 * b) >> 8
+
+    # 2. 4-connected BFS flood-fill from image border over bright paper pixels (`lum >= 210`)
+    exterior = bytearray(width * height)
+    q: deque[int] = deque()
+    for x in range(width):
+        for y in (0, height - 1):
+            idx = y * width + x
+            if not exterior[idx] and lum_grid[idx] >= 210:
+                exterior[idx] = 1
+                q.append(idx)
+    for y in range(height):
+        for x in (0, width - 1):
+            idx = y * width + x
+            if not exterior[idx] and lum_grid[idx] >= 210:
+                exterior[idx] = 1
+                q.append(idx)
+
+    while q:
+        cur = q.popleft()
+        cx = cur % width
+        cy = cur // width
+        if cx > 0:
+            nb = cur - 1
+            if not exterior[nb] and lum_grid[nb] >= 210:
+                exterior[nb] = 1
+                q.append(nb)
+        if cx + 1 < width:
+            nb = cur + 1
+            if not exterior[nb] and lum_grid[nb] >= 210:
+                exterior[nb] = 1
+                q.append(nb)
+        if cy > 0:
+            nb = cur - width
+            if not exterior[nb] and lum_grid[nb] >= 210:
+                exterior[nb] = 1
+                q.append(nb)
+        if cy + 1 < height:
+            nb = cur + width
+            if not exterior[nb] and lum_grid[nb] >= 210:
+                exterior[nb] = 1
+                q.append(nb)
+
+    # 3. Compose anti-aliased RGBA rows
+    out: list[bytes] = []
+    for y in range(height):
+        base = y * width
+        dst = bytearray(width * 4)
+        for x in range(width):
+            idx = base + x
+            lum = lum_grid[idx]
+            if lum >= 242:
+                ink_a = 0.0
+            elif lum <= 28:
+                ink_a = 1.0
+            else:
+                t = (242 - lum) / (242 - 28)
+                ink_a = t * t * (3.0 - 2.0 * t)
+
+            if exterior[idx]:
+                # Smooth anti-aliased alpha along outer silhouette edge
+                dst[x * 4] = fg_r
+                dst[x * 4 + 1] = fg_g
+                dst[x * 4 + 2] = fg_b
+                dst[x * 4 + 3] = int(round(ink_a * 255.0))
+            else:
+                # Opaque interior (`#0B192C` blended to `#F4F7FB` ivory contour)
+                dst[x * 4] = int(round(bg_r + (fg_r - bg_r) * ink_a))
+                dst[x * 4 + 1] = int(round(bg_g + (fg_g - bg_g) * ink_a))
+                dst[x * 4 + 2] = int(round(bg_b + (fg_b - bg_b) * ink_a))
+                dst[x * 4 + 3] = 255
+        out.append(bytes(dst))
+    return out
+
+
 def build_dark_cover_logo_rows(width: int, rgb_rows: list[bytes]) -> list[bytes]:
     """Renders `assets/klastos_logo.jpeg` as a crisp `#F0F6FC` white contour blended smoothly
     onto the Volume I `#0D1117` dark charcoal cover background (`alpha = 255 - luminance`)."""
@@ -252,6 +372,33 @@ def build_dark_cover_logo_rows(width: int, rgb_rows: list[bytes]) -> list[bytes]
             dst[x * 3] = dst_r
             dst[x * 3 + 1] = dst_g
             dst[x * 3 + 2] = dst_b
+        out.append(bytes(dst))
+    return out
+
+
+def build_ai_cover_logo_rows(width: int, rgb_rows: list[bytes]) -> list[bytes]:
+    """Renders `assets/klastos_logo.jpeg` as a crisp `#F4F7FB` white-ivory contour blended smoothly
+    onto the Volume III `#0B192C` deep blueprint indigo cover background."""
+    bg_r, bg_g, bg_b = 0x0B, 0x19, 0x2C
+    fg_r, fg_g, fg_b = 0xF4, 0xF7, 0xFB
+    out: list[bytes] = []
+    for row in rgb_rows:
+        dst = bytearray(width * 3)
+        for x in range(width):
+            r = row[x * 3]
+            g = row[x * 3 + 1]
+            b = row[x * 3 + 2]
+            lum = (54 * r + 183 * g + 19 * b) >> 8
+            if lum >= 242:
+                alpha = 0.0
+            elif lum <= 28:
+                alpha = 1.0
+            else:
+                t = (242 - lum) / (242 - 28)
+                alpha = t * t * (3.0 - 2.0 * t)
+            dst[x * 3] = int(round(bg_r + (fg_r - bg_r) * alpha))
+            dst[x * 3 + 1] = int(round(bg_g + (fg_g - bg_g) * alpha))
+            dst[x * 3 + 2] = int(round(bg_b + (fg_b - bg_b) * alpha))
         out.append(bytes(dst))
     return out
 
@@ -757,6 +904,17 @@ def main() -> None:
     write_rgb_300dpi_png(warm_logo_out, w, h, warm_logo_rows)
     print(f"[assets] {warm_logo_out.relative_to(REPO_ROOT)}: {w}x{h} Warm Charcoal #231C18 on #FFFDF8 @ 300 DPI")
 
+    # 1d. Blueprint Indigo Volume III Cover Mochi Logo (`#F4F7FB` crisp contour on `#0B192C` indigo @ 300 DPI)
+    ai_logo_rows = build_ai_cover_logo_rows(w, rgb_rows)
+    ai_logo_out = OUT_ASSETS / "klastos_logo_300dpi_aicover.png"
+    write_rgb_300dpi_png(ai_logo_out, w, h, ai_logo_rows)
+    print(f"[assets] {ai_logo_out.relative_to(REPO_ROOT)}: {w}x{h} Crisp Ivory #F4F7FB on #0B192C @ 300 DPI")
+
+    ai_rgba_rows = build_ai_cover_logo_rgba_rows(w, rgb_rows)
+    ai_rgba_out = OUT_ASSETS / "klastos_logo_300dpi_aicover_rgba.png"
+    write_rgba_300dpi_png(ai_rgba_out, w, h, ai_rgba_rows)
+    print(f"[assets] {ai_rgba_out.relative_to(REPO_ROOT)}: {w}x{h} Transparent-Exterior Ivory #F4F7FB RGBA @ 300 DPI")
+
     # 2. Six custom Mochi textbook illustrations (`1344x756` warm color RGB @ 300 DPI)
     manual_imgs = [
         "ch1_history_pioneers.jpg",
@@ -793,11 +951,12 @@ def main() -> None:
         mode_lbl = "ink-on-paper grayscale" if inv else "midnight grayscale"
         print(f"[assets] {dest.relative_to(REPO_ROOT)}: {uw}x{uh} ({mode_lbl}) @ 300 DPI")
 
-    # 4. Vector SVG geometry, file-tree, probability, electronics & OS architecture plates (infinite DPI)
+    # 4. Vector SVG geometry, file-tree, probability, electronics, OS & AI architecture plates (infinite DPI)
     write_vector_geometry_svgs()
     write_os_manual_vector_svgs()
     generate_electronics_svgs()
-    print("[assets] Generated 36 vector SVG geometry, file-tree, dice, electronics & OS plates (EN & RO)")
+    generate_ai_svgs()
+    print("[assets] Generated 52 vector SVG geometry, file-tree, dice, electronics, OS & AI plates (EN & RO)")
 
 
 if __name__ == "__main__":

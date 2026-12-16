@@ -30,8 +30,8 @@ Spre deosebire de un laptop sau o tabletă ale căror cipuri sunt sigilate într
 Nu ai nevoie de un laborator scump și nici de pistol de lipit! Toate cele **11 proiecte practice** din acest capitol folosesc piese ieftine și foarte răspândite, ușor de găsit în orice magazin local sau online de electronică hobby și robotică din România, Bulgaria, Grecia și întreaga Uniune Europeană. Poți cumpăra fie un **„Kit Starter Senzori pentru Raspberry Pi”**, fie piesele individuale din ghidul de mai jos.
 
 ### 1. Plăcuța de Bază și Alimentarea (inclusiv pentru Proiecte Portabile)
-- **`1 ×` Raspberry Pi Zero W sau Raspberry Pi Zero 2 W** *(alege varianta **`WH`**, care vine cu conectorul de 40 de pini GPIO deja lipit din fabrică!)* + **`1 ×` card microSD** (minim `4 GB`, ideal `8–32 GB` Clasa 10).
-- **`1 ×` Alimentator Oficial `5V / 2,5A` Micro-USB** *ȘI/SAU* o **Baterie Externă USB (`5V` Power Bank, minim `2.000 mAh`)** + un cablu scurt Micro-USB, ca să poți folosi proiectele autonome — precum **Alarma de Cameră** (Proiectul 9), **Radarul Ultrasonic** (Proiectul 8) și **Consola Portabilă OLED** (Proiectul 11) — oriunde în casă sau în curte, departe de birou!
+- **`1 ×` Raspberry Pi Zero W, Raspberry Pi Zero 2 W (`WH`), SAU Raspberry Pi 3 (`Model B`, `B+` ori `A+`)** *(la Pi Zero / Zero 2 W, alege varianta **`WH`** cu conectorul de 40 de pini GPIO lipit din fabrică; toate modelele Raspberry Pi 3 au deja cei 40 de pini lipiți din fabrică!)* + **`1 ×` card microSD** (minim `4 GB`, ideal `8–32 GB` Clasa 10).
+- **`1 ×` Alimentator Oficial `5V / 2,5A` Micro-USB** *ȘI/SAU* o **Baterie Externă USB (`5V` Power Bank, `2.000+ mAh` pentru Pi Zero W; recomandat `5.000+ mAh` de `2A+` pentru Pi 3)** + un cablu scurt Micro-USB, ca să poți folosi proiectele autonome — precum **Alarma de Cameră** (Proiectul 9), **Radarul Ultrasonic** (Proiectul 8) și **Consola Portabilă OLED** (Proiectul 11) — oriunde în casă sau în curte, departe de birou!
 
 > [!WARNING]
 > **🛟 Plasă de siguranță — De ce o Baterie Externă USB (`5V` Power Bank) Este Mult Mai Sigură decât Celulele LiPo!**
@@ -63,8 +63,8 @@ Ia un creion și bifează câte o căsuță `[ ]` pe măsură ce îți pregăte�
 
 | `[ ]` | Componentă | Cant. | Folosit la Proiectele | Tensiune | Preț Est. UE (€ / RON) |
 | :---: | :--- | :---: | :--- | :---: | :--- |
-| `[ ]` | **Raspberry Pi Zero W / Zero 2 WH + microSD (`≥4 GB`)** | `1 + 1` | Toate (`1–11`) | `5V` USB | `~22 € / ~110 RON` |
-| `[ ]` | **Alimentator `5V / 2,5A` sau Power Bank (`≥2000 mAh`)** | `1 ×` | Toate (`8, 9, 11` portabil) | `5V` USB | `~9 € / ~45 RON` |
+| `[ ]` | **Raspberry Pi Zero W / Zero 2 WH sau Pi 3 + microSD** | `1 + 1` | Toate (`1–11`) | `5V` USB | `~22–38 € / ~110–190 RON` |
+| `[ ]` | **Alimentator `5V / 2,5A` sau Power Bank (`2A+`)** | `1 ×` | Toate (`8, 9, 11` portabil) | `5V` USB | `~9 € / ~45 RON` |
 | `[ ]` | **Breadboard fără lipire (`830` pct. rec. / `400` min.)** | `1 ×` | Toate (`1–11`) | Pasiv | `~3,5 € / ~18 RON` |
 | `[ ]` | **Fire Jumper Dupont (`20 × M-F` + `20 × M-M`)** | `40 ×` | Toate (`1–11`) | Pasiv | `~3 € / ~15 RON` |
 | `[ ]` | **LED-uri Difuze `5 mm` (`2` Roșii, `2` Galbene, `2` Verzi)** | `6 ×` | Proiectele `1–4, 9, 10` | `~2V` (prin `220 Ω`) | `~1 € / ~5 RON` |
@@ -82,6 +82,36 @@ Ia un creion și bifează câte o căsuță `[ ]` pe măsură ce îți pregăte�
 > [!TIP]
 > **💡 Știați că? — Poți rula toate cele 11 proiecte în emulatorul QEMU chiar fără piese!**
 > Nu ai încă trusa pe birou? Poți rula **chiar acum fiecare program `.ks` din acest capitol** în KlastOS sub QEMU! Când `GpioActor` detectează emularea QEMU, el afișează în timp real aprinderea pinilor (`[gpio] BCM17 <= HIGH (1)`), unghiul servomotorului (`50 Hz PWM0 mock`) și notele muzicale cântate cu `tone` (`~C4`, `~E4`), simulează o cameră plăcută de `22 °C` și `48%` umiditate pentru `dht_read`, returnează distanțe realiste de ecou pentru `ultrasonic_cm` și desenează chiar o previzualizare ASCII `64×16` ori de câte ori `oled_show()` actualizează mini-ecranul OLED!
+
+---
+
+## Alegerea Plăcuței Raspberry Pi: Pi Zero / Zero 2 W vs. Raspberry Pi 3 (B, B+ și A+)
+
+Fie că folosești o plăcuță minusculă de buzunar **Raspberry Pi Zero W / Zero 2 W** (`65 × 30 mm`), fie un **Raspberry Pi 3** clasic de laborator (**Model B** sau **Model B+** de `85 × 56 mm`, ori varianta pătrată compactă **Model A+** de `65 × 56 mm`), KlastOS rulează nativ pe toate!
+
+Privește comparația la scară reală `1:1` de mai jos:
+
+![Comparație la Scară Reală: Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 Model B / B+](../../assets/manual/vec_elec_boards_ro.svg)
+*Comparație la scară exactă `1:1` (`65 × 30 mm` față de `85 × 56 mm`, orientate vertical cu slotul `microSD` sus, exact ca în hărțile noastre de conectare). Observă marcajul luminos **`★ Pin 1 (3.3V)`** din colțul stânga-sus al ambilor conectori cu 40 de pini GPIO, precum și micul conector separat de **4 pini PoE** de pe Pi 3 B+ („Nu conecta fire aici!”).*
+
+### Conectorul GPIO cu 40 de Pini Este 100% Identic = Niciun Fir sau Rând de Cod Modificat!
+
+Deși Raspberry Pi 3 este mai lat pentru a face loc mufei mari **`HDMI`**, celor **`4 × USB-A`** pentru tastatură (`1 × USB-A` pe Model A+) și portului de rețea **`RJ45 Ethernet`** (pe B și B+), **conectorul său cu 40 de pini GPIO este 100% identic fizic și electric** cu cel de pe Raspberry Pi Zero W și Zero 2 W:
+- Fiecare pin de alimentare și masă — **`3.3V`** (`Pinii 1, 17`), **`5V`** (`Pinii 2, 4`) și **`GND`** (`Pinii 6, 9, 14, 20, 25, 30, 34, 39`) — se află **exact în aceeași poziție fizică**.
+- Fiecare pin BCM sigur folosit în proiectele noastre — **`GPIO 17, 27, 22, 23, 24, 25, 18, 12, 4, 2, 3`** — stă **exact pe același număr fizic de pin**.
+- **Concluzia practică:** **Toate cele 11 scheme de conectare pe breadboard și toate programele `.ks` din acest manual funcționează identic pe Raspberry Pi Zero W, Zero 2 W și Raspberry Pi 3 (B / B+ / A+) fără să schimbi niciun fir și nicio linie de cod!**
+
+### Tabel Comparativ între Plăcuțe
+
+| Caracteristică | Pi Zero / Zero W | Pi Zero 2 W | Pi 3 Model B / B+ *(și A+)* |
+| :--- | :--- | :--- | :--- |
+| **Dimensiuni Placă** | `65 × 30 mm` (format mini) | `65 × 30 mm` (format mini) | `85 × 56 mm` (`B` / `B+`); `65 × 56 mm` (`A+`) |
+| **Porturi Video, USB & LAN** | `mini-HDMI` + `1 × micro-USB OTG` (necesită adaptoare) | `mini-HDMI` + `1 × micro-USB OTG` (necesită adaptoare) | `HDMI` normal + `4 × USB-A` + `RJ45` LAN (`B`/`B+`); `1 × USB-A`, fără LAN (`A+`) |
+| **Pini GPIO Lipiți din Fabrică** | Prelipiți pe **`Zero WH`** (găuri libere pe varianta simplă) | Prelipiți pe **`Zero 2 WH`** (găuri libere pe varianta simplă) | **Mereu lipiți din fabrică** pe `B`, `B+`, `A+` *(atenție: `B+` are și 4 pini PoE separați — nu îi folosi!)* |
+| **Imagine Kernel KlastOS** | **`kernel.img`** (`32 biți` ARMv6 `BCM2835`) | **`kernel8.img`** (`64 biți` Quad A53 `BCM2837`) | **`kernel8.img`** (`64 biți` Quad A53 `BCM2837` / `2837B0`) |
+| **Mod USB Host vs. Gadget** | **Ambele!** `USB Host` (tastatură OTG) & `USB Gadget` (rețea USB cu laptopul) | **Ambele!** `USB Host` (tastatură OTG) & `USB Gadget` (rețea USB cu laptopul) | **Doar `USB Host`** pe `B`/`B+` (tastatura intră direct; hub-ul intern exclude Gadget; `A+` suportă OTG) |
+| **Cip și Firmware Wi-Fi** | `CYW43438` (`2,4 GHz`, `brcmfmac43430-sdio`) | `CYW43436` (`2,4 GHz`, `brcmfmac43436-sdio`) | `CYW43438` (`2,4 GHz`) pe `3B`; **`CYW43455`** (`2,4/5 GHz`, `brcmfmac43455-sdio`) pe `3B+` și `3A+` |
+| **Alimentare Recomandată** | Sursă `5V / 1,2A+` sau Power Bank `2.000+ mAh` | Sursă `5V / 2,0A` sau Power Bank `2.000+ mAh` (`2A`) | **Alimentator `5V / 2,5A`** (sau Power Bank USB `5.000+ mAh`, `2A+` în mod portabil) |
 
 ---
 
@@ -148,8 +178,12 @@ Atenție la un detaliu esențial: fiecare pin de pe Raspberry Pi are **două num
 - **Numărul Fizic al Pinului (`1..40`):** Numără poziția pe plăcuță (`1` este stânga-sus, `2` este dreapta-sus, până la `39` și `40` jos). Îl folosești **când numeri pinii cu privirea ca să conectezi firul**!
 - **Numărul `GPIO` (`GPIO 17`, `GPIO 18`, `GPIO 4`...):** Este numele canalului din procesor. **În KlastScript scriem întotdeauna numărul `GPIO`** (de exemplu, `gpio_mode(17, "OUTPUT")` comandă **GPIO 17**, care se află fizic la **Pinul 11**!).
 
-![Harta Sigură cu 40 de Pini a Plăcuței Raspberry Pi Zero / Zero 2](../../assets/manual/vec_elec_pinout_ro.svg)
-*Ține această hartă deschisă când construiești! Orientând plăcuța vertical cu slotul microSD în partea de sus: Pinul 1 (`3.3V`) este în colțul din stânga-sus, iar Pinul 2 (`5V`) în dreapta-sus.*
+![Harta Sigură cu 40 de Pini: Raspberry Pi Zero / Zero 2 / Pi 3](../../assets/manual/vec_elec_pinout_ro.svg)
+*Ține această hartă deschisă când construiești! Orientând plăcuța Raspberry Pi (Zero, Zero 2 W sau Pi 3) vertical, cu slotul `microSD` sus și conectorul GPIO pe marginea din dreapta: **Pinul 1 (`3.3V`)** este în colțul stânga-sus, iar **Pinul 2 (`5V`)** în dreapta-sus.*
+
+> [!WARNING]
+> **🛟 Plasă de siguranță — Pentru Raspberry Pi 3 B+: Nu Confunda Cei 4 Pini PoE cu Conectorul GPIO!**
+> Dacă lucrezi pe un **Raspberry Pi 3 Model B+**, privește chiar sub capătul din stânga-jos (`Pinii 37–40`) al conectorului principal de 40 de pini: vei observa un mic grup suplimentar **`2 × 2` (4 pini) inscripționat `PoE`** (*Power-over-Ethernet*), lângă gaura de fixare și porturile USB. **Nu conecta niciodată fire jumper pe acei 4 pini `PoE` izolați!** Numără întotdeauna pinii începând de la **`Pinul 1` (`3.3V`, colțul stânga-sus dinspre `microSD`)** pe conectorul lung **`2 × 20` (40 de pini) GPIO**.
 
 ---
 
@@ -419,6 +453,10 @@ Pentru că precizia la nivel de microsecundă este esențială, **`GpioActor`** 
 ![Conectare Proiectul 5: Micro-Servomotor TowerPro SG90 la 5V, GND și GPIO 18 PWM0](../../assets/manual/vec_proj5_servo_ro.svg)
 *Lipește o fâșie mică de carton alb-roșu pe brațul de plastic al lui `SG90` ca să obții o barieră automată de parcare în miniatură!*
 
+> [!TIP]
+> **💡 Știați că? — Rezerva de Curent pe `5V` pentru Servomotor (Pi 3 vs. Pi Zero)!**
+> De fiecare dată când servomotorul `SG90` pornește brusc din repaus, motorașul său absoarbe pentru câteva fracțiuni de secundă un vârf de curent pe linia de `5V` (`~250–400 mA`). Un **Raspberry Pi 3 (B / B+ / A+)** alimentat din sursa recomandată de **`5V / 2,5A`** are o rezervă generoasă de curent pe `Pinul 2` (`5V`) și preia aceste porniri fără nicio emoție. În schimb, dacă alimentezi un **Pi Zero / Zero 2 W** dintr-un port USB mai slab de laptop limitat la **`500 mA`**, o mișcare bruscă a servomotorului poate scădea scurt tensiunea și reseta plăcuța! Dacă observi că Pi Zero repornește când se mișcă brațul, alimentează-l dintr-un **încărcător dedicat de priză `5V`** sau dintr-un **Power Bank USB de `2A+`**.
+
 #### Codul KlastScript (`/examples/ro/bariera_servo.ks`)
 
 ```lua
@@ -656,6 +694,10 @@ $$\text{distanța} = \frac{\text{viteza sunetului} \times \text{timpul}}{2} \app
 ![Conectare Proiectul 8: Senzor Ultrasonic HC-SR04 și Divizor 1k + 2k](../../assets/manual/vec_proj8_ultrasonic_radar_ro.svg)
 *`TRIG` (`GPIO 24`) declanșează direct impulsul sonar, iar `ECHO` este coborât de la `5V` la `3,33V` prin `R1 (1 kΩ) + R2 (2 kΩ)` înainte să intre în `GPIO 25`. Opțional: poți fixa senzorul pe brațul servomotorului `SG90` (`GPIO 18`) ca să baleieze camera ca o adevărată turelă radar!*
 
+> [!TIP]
+> **💡 Știați că? — Alegerea Bateriei Externe pentru Radarul Portabil (Pi 3 vs. Pi Zero W)!**
+> Vrei să plimbi Radarul Ultrasonic prin cameră fără cablu la priză? Deoarece un **Raspberry Pi 3 B / B+** cu procesor quad-core (și cip intern pentru cele 4 porturi USB + Ethernet) consumă în repaus mai mult curent (`~400–500 mA`) decât un **Pi Zero W** ultra-economic (`~120–150 mA`), o baterie externă standard **Power Bank USB `5V` de `5.000+ mAh` (`2A+`)** este alegerea ideală pentru a alimenta turela radar pe Pi 3 ore în șir!
+
 #### Codul KlastScript (`/examples/ro/radar_ultrasonic.ks`)
 
 Acest program îmbină `ultrasonic_cm(24, 25)` și `servo_angle(18, grd)` cu biblioteca noastră de geometrie **`geo_*`** (`geo_axes`, `geo_circle`, `geo_line`, `geo_point`), desenând un ecran radar cu inele de distanță la `30 cm` și `60 cm`! Rulează `run /examples/ro/radar_ultrasonic.ks`:
@@ -743,6 +785,10 @@ Vrei să afli dacă cineva intră pe furiș în camera ta ca să-ți împrumute 
 
 ![Conectare Proiectul 9: Senzor PIR HC-SR501, LED Roșu, Buzzer și Jurnal SD](../../assets/manual/vec_proj9_room_alarm_ro.svg)
 *Stație completă de securitate: senzorul de mișcare `HC-SR501` pe `GPIO 17`, LED roșu + rezistență `220 Ω` pe `GPIO 27`, sirenă piezo pe `GPIO 18` și jurnal salvat permanent în `/alarm_log.txt`.*
+
+> [!TIP]
+> **💡 Știați că? — Autonomia pe Baterie a Alarmei de Cameră (Pi 3 vs. Pi Zero W)!**
+> Dacă așezi Alarma de Cameră pe un raft, departe de prize, ține cont de diferența de consum în așteptare: un **Pi Zero W** consumă atât de puțin încât chiar și un mic acumulator de `2.000 mAh` îl ține pornit multe ore, pe când un **Raspberry Pi 3 B / B+** are un consum de bază mai ridicat chiar și când stă de pază pe `GPIO 17`. Folosește o baterie externă **Power Bank USB `5V` de `5.000+ mAh`** ca alarma ta secretă pe Pi 3 B/B+ să supravegheze camera fără grijă toată după-amiaza!
 
 #### Codul KlastScript (`/examples/ro/alarma_camera.ks`)
 
@@ -944,6 +990,10 @@ Pentru **marele final** al Capitolului 12, hai să ne desprindem complet de moni
 
 ![Conectare Proiectul 11: Ecran OLED I2C 0,96 inchi pe GPIO 2/3, DHT11 pe GPIO 4 și Buton pe GPIO 23](../../assets/manual/vec_proj11_pocket_oled_ro.svg)
 *Consola portabilă completă: ecranul OLED I2C `SSD1306` `128×64` pe `GPIO 2` (`SDA`) și `GPIO 3` (`SCL`), senzorul meteo `DHT11` pe `GPIO 4` și butonul pentru schimbarea paginii + rezistență `10 kΩ` pull-down pe `GPIO 23`.*
+
+> [!TIP]
+> **💡 Știați că? — Alimentarea Consolei Autonome (Rezerva de Curent pe Pi 3 vs. Portabilitatea pe Pi Zero)!**
+> Dacă asamblezi această consolă pe un **Raspberry Pi 3 B / B+** alimentat la **`5V / 2,5A`** (sau dintr-un **Power Bank USB de `5.000+ mAh` și `2A+`**), beneficiezi de o rezervă excelentă de curent pe șina de `5V` inclusiv atunci când atașezi sonarul `HC-SR04` și servomotorul `SG90`! Iar pe **Pi Zero / Zero 2 W**, evită porturile USB slabe de laptop (`500 mA`) atunci când conectezi module suplimentare pe `5V` — folosește o sursă dedicată de perete sau un **Power Bank USB de `2A+`** ca vârfurile bruște de consum să nu reseteze niciodată consola portabilă.
 
 #### Codul KlastScript (`/examples/ro/consola_oled.ks`)
 

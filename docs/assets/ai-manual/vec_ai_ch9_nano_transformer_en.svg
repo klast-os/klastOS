@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 320" width="540" height="320">
+  <rect x="1" y="1" width="538" height="318" rx="7" fill="#FFFFFF" stroke="#132B4C" stroke-width="1.4"/>
+  <text x="270" y="21" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="10.2" text-anchor="middle" fill="#0F223D">Cycle 3 — Complete Quantized Nano-Transformer Forward Pass &amp; Bare-Metal Apps</text>
+
+  <!-- Left Panel: Nano-Transformer Forward Pass -->
+  <rect x="12" y="32" width="268" height="276" rx="5" fill="#FAFBFD" stroke="#132B4C" stroke-width="1.2"/>
+  <text x="146" y="47" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.9" text-anchor="middle" fill="#0F223D">1. forward_token(token_id, pos) — Zero-Alloc Step</text>
+
+  <!-- Step A: embed_token -->
+  <rect x="28" y="55" width="180" height="24" rx="4" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.1"/>
+  <text x="118" y="70" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.8" text-anchor="middle" fill="#0F223D">embed_token(id) -> x[128] (INT8×s)</text>
+  <line x1="118" y1="79" x2="118" y2="91" stroke="#132B4C" stroke-width="1.5"/>
+  <polygon points="118,94 114.5,88.5 121.5,88.5" fill="#132B4C"/>
+
+  <!-- Step B: 4x Layer Block -->
+  <rect x="20" y="95" width="252" height="162" rx="5" fill="#F1F6FA" stroke="#1B6B7A" stroke-width="1.3"/>
+  <text x="146" y="109" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.6" text-anchor="middle" fill="#0D434F">4 × Stacked Transformer Block (l = 0 .. 3)</text>
+
+  <!-- Attention Sub-Block -->
+  <rect x="28" y="116" width="166" height="22" rx="3" fill="#0F223D"/>
+  <text x="111" y="130" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#BAE6FD">RMSNorm -> Q,K,V (matmul_q8) -> RoPE</text>
+
+  <!-- KV-Cache Side Box -->
+  <rect x="202" y="116" width="64" height="54" rx="3.5" fill="#FFF3DC" stroke="#D97724" stroke-width="1.2"/>
+  <text x="234" y="129" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.5" text-anchor="middle" fill="#7C2D12">KV-Cache</text>
+  <text x="234" y="141" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.9" text-anchor="middle" fill="#9A3412">[4×96×128]</text>
+  <text x="234" y="152" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="5.8" text-anchor="middle" fill="#7C2D12">0..=pos</text>
+  <text x="234" y="163" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="5.8" text-anchor="middle" fill="#B45309">384 KiB</text>
+  <line x1="194" y1="127" x2="202" y2="127" stroke="#D97724" stroke-width="1.3"/>
+  <line x1="202" y1="154" x2="194" y2="154" stroke="#D97724" stroke-width="1.3"/>
+
+  <line x1="111" y1="138" x2="111" y2="145" stroke="#132B4C" stroke-width="1.3"/>
+  <rect x="28" y="145" width="166" height="24" rx="3" fill="#1B6B7A"/>
+  <text x="111" y="160" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" text-anchor="middle" fill="#FFFFFF">4-Head Causal Attn (0..=pos) + wo</text>
+
+  <line x1="111" y1="169" x2="111" y2="177" stroke="#132B4C" stroke-width="1.3"/>
+  <rect x="57" y="177" width="108" height="16" rx="8" fill="#FCE3B4" stroke="#D97724" stroke-width="1.0"/>
+  <text x="111" y="188" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" text-anchor="middle" fill="#7C2D12">x += xb2 (+ Residual)</text>
+
+  <!-- SwiGLU Sub-Block -->
+  <line x1="111" y1="193" x2="111" y2="202" stroke="#132B4C" stroke-width="1.3"/>
+  <rect x="28" y="202" width="224" height="24" rx="3" fill="#132B4C"/>
+  <text x="140" y="217" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#FDE68A">RMSNorm -> SwiGLU: w2 · (SiLU(w1·x) * (w3·x))</text>
+
+  <line x1="111" y1="226" x2="111" y2="234" stroke="#132B4C" stroke-width="1.3"/>
+  <rect x="57" y="234" width="108" height="16" rx="8" fill="#FCE3B4" stroke="#D97724" stroke-width="1.0"/>
+  <text x="111" y="245" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.1" text-anchor="middle" fill="#7C2D12">x += xb2 (+ Residual)</text>
+
+  <!-- Step C: Final RMSNorm & Tied Logits -->
+  <line x1="118" y1="257" x2="118" y2="269" stroke="#132B4C" stroke-width="1.5"/>
+  <polygon points="118,272 114.5,266.5 121.5,266.5" fill="#132B4C"/>
+  <rect x="20" y="273" width="252" height="26" rx="4" fill="#0F223D" stroke="#D97724" stroke-width="1.3"/>
+  <text x="146" y="289" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.5" text-anchor="middle" fill="#FDE68A">RMSNorm(rms_final) + Tied Embedding -> logits[192]</text>
+
+  <!-- Right-Top Panel: Host Training & INT8 Export -->
+  <rect x="290" y="32" width="238" height="114" rx="5" fill="#FDF9F1" stroke="#D9A760" stroke-width="1.2"/>
+  <text x="409" y="47" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.7" text-anchor="middle" fill="#783607">2. Laptop Training &amp; INT8 Export (tools/train_nano/)</text>
+  <rect x="300" y="56" width="218" height="22" rx="3" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+  <text x="409" y="70" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.3" text-anchor="middle" fill="#1E293B">datasets/*.txt  ->  192-Token Word-Boundary BPE</text>
+  <rect x="300" y="84" width="218" height="22" rx="3" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="0.9"/>
+  <text x="409" y="98" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.3" text-anchor="middle" fill="#0D434F">4-Layer AdamW (D=128, H=64)  ->  loss &lt; 0.06 in ~7s</text>
+  <rect x="300" y="112" width="218" height="24" rx="3" fill="#FFF3DC" stroke="#D97724" stroke-width="1.1"/>
+  <text x="409" y="127" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="5.9" text-anchor="middle" fill="#7C2D12">FP32 (1.51 MiB) -> .klastai INT8 (394 KiB, 3.83×)</text>
+
+  <!-- Arrow Right-Top -> Right-Bottom -->
+  <line x1="409" y1="146" x2="409" y2="160" stroke="#D97724" stroke-width="1.8"/>
+  <polygon points="409,164 405,157.5 413,157.5" fill="#D97724"/>
+
+  <!-- Right-Bottom Panel: Two Pre-Trained Models on klastOS -->
+  <rect x="290" y="165" width="238" height="143" rx="5" fill="#F4F9FB" stroke="#1B6B7A" stroke-width="1.2"/>
+  <text x="409" y="180" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.7" text-anchor="middle" fill="#0F223D">3. Two Pre-Trained Models Live on klastOS (/models/)</text>
+
+  <!-- App 1: Mochi Storyteller -->
+  <rect x="300" y="189" width="218" height="52" rx="4" fill="#FFFFFF" stroke="#1B4D7E" stroke-width="1.1"/>
+  <text x="409" y="203" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#0F223D">mochi_stories.klastai (394 KiB)</text>
+  <text x="409" y="216" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.4" text-anchor="middle" fill="#B45309">ai story "Mochi found a glowing"</text>
+  <text x="409" y="231" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="6.7" text-anchor="middle" fill="#475569">Whimsical Mochi tales &amp; riddles streamed slice-by-slice</text>
+
+  <!-- App 2: KlastScript Helper -->
+  <rect x="300" y="248" width="218" height="52" rx="4" fill="#FFFFFF" stroke="#1B6B7A" stroke-width="1.2"/>
+  <text x="409" y="262" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#0D434F">klastscript_helper.klastai (394 KiB)</text>
+  <text x="409" y="275" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.4" text-anchor="middle" fill="#0369A1">ai code "func blink"  |  Ctrl+Space</text>
+  <text x="409" y="290" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="6.7" text-anchor="middle" fill="#475569">Offline KlastScript completion + Ctrl+Space in KlastEdit!</text>
+</svg>

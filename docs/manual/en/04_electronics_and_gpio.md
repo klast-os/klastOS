@@ -30,8 +30,8 @@ Unlike a laptop or tablet whose microchips are sealed inside an aluminum shell, 
 You don't need an expensive laboratory or a hot soldering iron! Every single one of the **11 hands-on projects** in this chapter uses inexpensive, standard maker parts available in almost any local or online electronics shop across Europe (Romania, Bulgaria, Greece, and EU hobby stores). You can either grab an **"All-in-One Raspberry Pi Sensor Starter Bag"** or collect the items below one by one.
 
 ### 1. Core Board & Power (for Standalone / Portable Projects)
-- **`1 ×` Raspberry Pi Zero W or Raspberry Pi Zero 2 W** *(choose the **`WH`** version with a pre-soldered 40-pin GPIO header!)* + **`1 ×` microSD card** (`4 GB` minimum, `8–32 GB` Class 10 ideal).
-- **`1 ×` Official `5V / 2.5A` Micro-USB Power Supply** *AND/OR* a standard **`5V` USB Power Bank** (minimum `2,000 mAh`) + a short Micro-USB power cable so you can carry standalone inventions—like the **Room Intruder Alarm** (Project 9), **Ultrasonic Bat-Radar** (Project 8), and **Pocket OLED Console** (Project 11)—anywhere in the house or garden!
+- **`1 ×` Raspberry Pi Zero W, Raspberry Pi Zero 2 W (`WH`), OR Raspberry Pi 3 (`Model B`, `B+`, or `A+`)** *(on Pi Zero / Zero 2 W, choose the **`WH`** version with a pre-soldered 40-pin GPIO header; every Raspberry Pi 3 already comes with the 40-pin header factory-soldered!)* + **`1 ×` microSD card** (`4 GB` minimum, `8–32 GB` Class 10 ideal).
+- **`1 ×` Official `5V / 2.5A` Micro-USB Power Supply** *AND/OR* a standard **`5V` USB Power Bank** (`2,000+ mAh` for Pi Zero W; `5,000+ mAh` rated `2A+` recommended for Pi 3) + a short Micro-USB power cable so you can carry standalone inventions—like the **Room Intruder Alarm** (Project 9), **Ultrasonic Bat-Radar** (Project 8), and **Pocket OLED Console** (Project 11)—anywhere in the house or garden!
 
 > [!WARNING]
 > **🛟 Safety Net — Why a `5V` USB Power Bank Beats Bare LiPo Batteries!**
@@ -63,8 +63,8 @@ Grab a pencil and tick each `[ ]` box as you gather your electronics lab! *(Appr
 
 | `[ ]` | Component | Quantity | Used in Projects | Voltage | Approx. EU Price (€ / RON) |
 | :---: | :--- | :---: | :--- | :---: | :--- |
-| `[ ]` | **Raspberry Pi Zero W / Zero 2 WH + microSD (`≥4 GB`)** | `1 + 1` | All (`1–11`) | `5V` USB | `~22 € / ~110 RON` |
-| `[ ]` | **`5V / 2.5A` USB Supply or `5V` Power Bank (`≥2000 mAh`)** | `1 ×` | All (`8, 9, 11` portable) | `5V` USB | `~9 € / ~45 RON` |
+| `[ ]` | **Raspberry Pi Zero W / Zero 2 WH or Pi 3 + microSD** | `1 + 1` | All (`1–11`) | `5V` USB | `~22–38 € / ~110–190 RON` |
+| `[ ]` | **`5V / 2.5A` USB Supply or `5V` Power Bank (`2A+`)** | `1 ×` | All (`8, 9, 11` portable) | `5V` USB | `~9 € / ~45 RON` |
 | `[ ]` | **Solderless Breadboard (`830` pt rec. / `400` pt min)** | `1 ×` | All (`1–11`) | Passive | `~3.5 € / ~18 RON` |
 | `[ ]` | **Dupont Jumper Wires (`20 × M-F` + `20 × M-M`)** | `40 ×` | All (`1–11`) | Passive | `~3 € / ~15 RON` |
 | `[ ]` | **`5mm` Diffused LEDs (`2` Red, `2` Yellow, `2` Green)** | `6 ×` | Proj. `1–4, 9, 10` | `~2V` (via `220 Ω`) | `~1 € / ~5 RON` |
@@ -82,6 +82,36 @@ Grab a pencil and tick each `[ ]` box as you gather your electronics lab! *(Appr
 > [!TIP]
 > **💡 Did You Know? — You Can Test All 11 Projects in QEMU Without Any Parts!**
 > Don't have your components on the desk yet? You can run **every single script in this chapter** inside KlastOS on QEMU right now! When `GpioActor` detects QEMU emulation, it prints live pin changes (`[gpio] BCM17 <= HIGH (1)`), logs servo angles (`50 Hz PWM0 mock`) and musical `tone` notes (`~C4`, `~E4`), simulates a cozy `22 °C, 48%` room for `dht_read`, returns realistic `HC-SR04` echo distances for `ultrasonic_cm`, and even draws a live `64×16` ASCII preview box whenever `oled_show()` updates the mini OLED screen!
+
+---
+
+## Choosing Your Raspberry Pi: Pi Zero / Zero 2 W vs. Raspberry Pi 3 (B, B+ & A+)
+
+Whether you have a tiny pocket-sized **Raspberry Pi Zero W / Zero 2 W** (`65 × 30 mm`) or a classic classroom **Raspberry Pi 3** (**Model B** or **Model B+** at `85 × 56 mm`, or the compact square **Model A+** at `65 × 56 mm`), KlastOS runs natively on all of them!
+
+Look closely at the side-by-side scale comparison below:
+
+![Side-by-Side Scale Comparison: Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 Model B / B+](../../assets/manual/vec_elec_boards_en.svg)
+*True `1:1` relative scale (`65 × 30 mm` vs. `85 × 56 mm`, oriented vertically with the `microSD` slot at the top to match our wiring maps). Notice the bright **`★ Pin 1 (3.3V)`** square pad at the top-left of both 40-pin GPIO headers—and the separate **4-pin PoE header** on the Pi 3 B+ ("Do not use!").*
+
+### 100% Identical 40-Pin GPIO Header = Zero Wiring or Code Changes!
+
+Even though the Raspberry Pi 3 is wider to make room for full-size **`HDMI`**, **`4 × USB-A`** keyboard/mouse ports (`1 × USB-A` on Model A+), and **`RJ45 Ethernet`** (on B and B+), **its 40-pin GPIO header is 100% physically and electrically identical** to the Raspberry Pi Zero W and Zero 2 W:
+- Every power and ground pin—**`3.3V`** (`Pins 1, 17`), **`5V`** (`Pins 2, 4`), and **`GND`** (`Pins 6, 9, 14, 20, 25, 30, 34, 39`)—sits in the **exact same spot**.
+- Every safe BCM experiment pin used across this book—**`GPIO 17, 27, 22, 23, 24, 25, 18, 12, 4, 2, 3`**—sits on the **exact same physical pin number**.
+- **Result:** **All 11 breadboard wiring diagrams and every single `.ks` program in this manual work on Raspberry Pi Zero W, Zero 2 W, and Raspberry Pi 3 (B / B+ / A+) without changing a single wire or a single line of code!**
+
+### Side-by-Side Board Comparison Table
+
+| Feature | Pi Zero / Zero W | Pi Zero 2 W | Pi 3 Model B / B+ *(and A+)* |
+| :--- | :--- | :--- | :--- |
+| **Board Size** | `65 × 30 mm` (pocket strip) | `65 × 30 mm` (pocket strip) | `85 × 56 mm` (`B` / `B+`); `65 × 56 mm` (`A+`) |
+| **Video, USB & LAN Ports** | `mini-HDMI` + `1 × micro-USB OTG` (needs adapters) | `mini-HDMI` + `1 × micro-USB OTG` (needs adapters) | Full-size `HDMI` + `4 × USB-A` + `RJ45` LAN (`B`/`B+`); `1 × USB-A`, no LAN (`A+`) |
+| **Factory-Soldered 40-Pin GPIO** | Pre-soldered on **`Zero WH`** (bare pads on non-`H`) | Pre-soldered on **`Zero 2 WH`** (bare pads on non-`H`) | **Always factory-soldered** on `B`, `B+`, `A+` *(note: `B+` adds a separate 4-pin PoE header—do not use!)* |
+| **KlastOS Kernel Image** | **`kernel.img`** (`32-bit` ARMv6 `BCM2835`) | **`kernel8.img`** (`64-bit` Quad A53 `BCM2837`) | **`kernel8.img`** (`64-bit` Quad A53 `BCM2837` / `2837B0`) |
+| **USB Host vs. USB Gadget** | **Both!** `USB Host` (keyboard via OTG) & `USB Gadget` (laptop USB LAN) | **Both!** `USB Host` (keyboard via OTG) & `USB Gadget` (laptop USB LAN) | **`USB Host` only** on `B`/`B+` (plug keyboard direct; internal USB hub blocks Gadget; `A+` supports OTG) |
+| **Wi-Fi Chip & Firmware** | `CYW43438` (`2.4 GHz`, `brcmfmac43430-sdio`) | `CYW43436` (`2.4 GHz`, `brcmfmac43436-sdio`) | `CYW43438` (`2.4 GHz`) on `3B`; **`CYW43455`** (`2.4/5 GHz`, `brcmfmac43455-sdio`) on `3B+` & `3A+` |
+| **Recommended Power** | `5V / 1.2A+` adapter or `2,000+ mAh` power bank | `5V / 2.0A` adapter or `2,000+ mAh` (`2A`) bank | **`5V / 2.5A` wall supply** (or `5,000+ mAh`, `2A+` USB power bank for portable runs) |
 
 ---
 
@@ -148,8 +178,12 @@ Notice that Raspberry Pi pins have **two numbers**—don't mix them up!
 - **Physical Pin Number (`1..40`):** Counts across the two rows on the board (`1` is top-left, `2` is top-right, down to `39` and `40`). Use this when **counting holes with your finger** while plugging in a wire!
 - **BCM `GPIO` Number (`GPIO 17`, `GPIO 18`, `GPIO 4`...):** The microchip channel name inside KlastOS. **Always pass the `GPIO` number to KlastScript** (for example, `gpio_mode(17, "OUTPUT")` talks to **GPIO 17**, which sits on physical **Pin 11**!).
 
-![Raspberry Pi Zero / Zero 2 Safe 40-Pin Header Map](../../assets/manual/vec_elec_pinout_en.svg)
-*Keep this map open while wiring! Hold your Raspberry Pi vertically with the microSD slot at the top (or USB ports on the right edge): Pin 1 (`3.3V`) is top-left and Pin 2 (`5V`) is top-right.*
+![Raspberry Pi Zero / Zero 2 / Pi 3 Safe 40-Pin Header Map](../../assets/manual/vec_elec_pinout_en.svg)
+*Keep this map open while wiring! Hold your Raspberry Pi (Zero, Zero 2 W, or Pi 3) vertically with the `microSD` slot at the top and the 40-pin GPIO header along the right edge: **Pin 1 (`3.3V`)** is top-left and **Pin 2 (`5V`)** is top-right.*
+
+> [!WARNING]
+> **🛟 Safety Net — Raspberry Pi 3 B+ Users: Don't Use the 4-Pin PoE Header!**
+> If you are building on a **Raspberry Pi 3 Model B+**, look just below the bottom-left corner (`Pins 37–40`) of the main 40-pin GPIO block: you will spot an extra little **`2 × 2` (4-pin) header labeled `PoE`** (*Power-over-Ethernet*) next to the mounting hole and USB ports. **Never plug breadboard jumper wires onto those 4 isolated `PoE` pins!** Always count your pin numbers starting from **`Pin 1` (`3.3V`, top-left near the `microSD` slot)** on the long **`2 × 20` (40-pin) GPIO header**.
 
 ---
 
@@ -419,6 +453,10 @@ Because microsecond timing must be rock-steady, **`GpioActor`** programs the Ras
 ![Project 5 Wiring: TowerPro SG90 Micro-Servo on 5V, GND, and GPIO 18 PWM0](../../assets/manual/vec_proj5_servo_en.svg)
 *Stick a tiny strip of red-and-white paper tape onto the white `SG90` plastic horn to build a working miniature parking-lot barrier!*
 
+> [!TIP]
+> **💡 Did You Know? — `5V` Servo Current Headroom on Pi 3 vs. Pi Zero!**
+> Every time an `SG90` servo starts moving from rest, its tiny DC motor briefly gulps a burst of `5V` current (`~250–400 mA`). A **Raspberry Pi 3 (B / B+ / A+)** powered by its recommended **`5V / 2.5A` wall adapter** has plenty of extra current headroom on `Pin 2` (`5V`) to absorb those quick bursts smoothly. By contrast, if you power a **Pi Zero / Zero 2 W** from a weak laptop USB port capped at **`500 mA`**, a sudden servo sweep can briefly dip the `5V` line and cause the Pi Zero to reboot! If your board ever resets when the servo moves, switch from the laptop USB port to a dedicated **`5V` wall adapter** or a **`2A+` USB power bank**.
+
 #### KlastScript Code (`/examples/en/servo_gate.ks`)
 
 ```lua
@@ -656,6 +694,10 @@ $$\text{distance} = \frac{\text{speed of sound} \times \text{time}}{2} \approx \
 ![Project 8 Wiring: HC-SR04 Ultrasonic Sensor and 1k + 2k Voltage Divider](../../assets/manual/vec_proj8_ultrasonic_radar_en.svg)
 *`TRIG` (`GPIO 24`) triggers the sonar chirp directly, while `ECHO` steps down from `5V` to `3.33V` through `R1 (1 kΩ) + R2 (2 kΩ)` into `GPIO 25`. Optional: mount the `HC-SR04` on top of your `SG90` servo (`GPIO 18`) so it sweeps across angles like a real radar turret!*
 
+> [!TIP]
+> **💡 Did You Know? — Picking a Power Bank for Portable Radar Runs (Pi 3 vs. Pi Zero W)!**
+> Want to carry your Ultrasonic Bat-Radar around the room on battery power? Because a quad-core **Raspberry Pi 3 B / B+** (plus its onboard 4-port USB & Ethernet chip) draws noticeably more idle power (`~400–500 mA`) than a ultra-frugal **Pi Zero W** (`~120–150 mA`), a standard **`5,000+ mAh` (`2A+`) `5V` USB power bank** is ideal for running a portable Pi 3 radar turret smoothly with hours of battery life!
+
 #### KlastScript Code (`/examples/en/ultrasonic_radar.ks`)
 
 This script combines `ultrasonic_cm(24, 25)` and `servo_angle(18, deg)` with our Chapter 8–9 **`geo_*` TUI Canvas** (`geo_axes`, `geo_circle`, `geo_line`, `geo_point`) to draw a sweeping radar scope with `30 cm` and `60 cm` range rings! Run `run /examples/en/ultrasonic_radar.ks`:
@@ -743,6 +785,10 @@ Want to know if someone sneaks into your room to borrow your LEGO bricks while y
 
 ![Project 9 Wiring: HC-SR501 PIR Sensor, Red LED, Buzzer and SD Card Logger](../../assets/manual/vec_proj9_room_alarm_en.svg)
 *Complete security station: `HC-SR501` motion input on `GPIO 17`, red LED + `220 Ω` resistor on `GPIO 27`, passive siren buzzer on `GPIO 18`, and persistent event logging to `/alarm_log.txt`.*
+
+> [!TIP]
+> **💡 Did You Know? — Battery Patrol Runtime on Pi 3 vs. Pi Zero W!**
+> If you place your Room Intruder Alarm on a bookshelf away from wall outlets, remember the idle power difference between boards: a **Pi Zero W** sips so little electricity that even a small `2,000 mAh` charger runs it for many hours, whereas a **Raspberry Pi 3 B / B+** draws higher baseline current even while quietly watching `GPIO 17`. Pair a Pi 3 B/B+ with a **`5,000+ mAh` `5V` USB power bank** so your secret detective alarm stays on guard all afternoon!
 
 #### KlastScript Code (`/examples/en/room_alarm.ks`)
 
@@ -944,6 +990,10 @@ For the **grand finale** of Chapter 12, let's cut the cord to the big desktop mo
 
 ![Project 11 Wiring: 0.96-inch I2C OLED on GPIO 2/3, DHT11 on GPIO 4, and Page Button on GPIO 23](../../assets/manual/vec_proj11_pocket_oled_en.svg)
 *Complete standalone pocket console: `SSD1306` `128×64` I2C OLED on `GPIO 2` (`SDA`) & `GPIO 3` (`SCL`), `DHT11` weather sensor on `GPIO 4`, and page-toggle push-button + `10 kΩ` pull-down on `GPIO 23`.*
+
+> [!TIP]
+> **💡 Did You Know? — Powering Your Standalone Console (Pi 3 Headroom vs. Pi Zero Portability)!**
+> Building this console on a **Raspberry Pi 3 B / B+** with a **`5V / 2.5A` wall supply** (or a **`5,000+ mAh`, `2A+` USB power bank**) gives you extra `5V` current headroom if you also attach the `HC-SR04` sonar and an `SG90` radar servo! On a **Pi Zero / Zero 2 W**, avoid weak `500 mA` laptop USB ports when driving extra `5V` modules—use a **`2A+` `5V` USB power bank** or dedicated wall adapter so sudden load peaks never reset your pocket console.
 
 #### KlastScript Code (`/examples/en/pocket_oled.ks`)
 

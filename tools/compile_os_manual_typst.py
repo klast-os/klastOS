@@ -20,6 +20,7 @@ from compile_manual_typst import (
     escape_typst_str,
     md_inline_to_typst,
     normalize_code_block,
+    resolve_print_asset,
     strip_emojis,
 )
 
@@ -120,13 +121,34 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                 blocks_since_chap += 1
                 continue
 
+            # Standalone Markdown image `![alt](src)` followed optionally by `*caption*`
+            img_m = re.match(r"^!\[([^\]]*)\]\(([^)]+)\)$", stripped)
+            if img_m:
+                alt_txt, img_src = img_m.group(1), img_m.group(2)
+                print_src = resolve_print_asset(img_src)
+                i += 1
+                cap_txt = alt_txt
+                j = i
+                while j < len(lines) and not lines[j].strip():
+                    j += 1
+                if j < len(lines) and re.match(r"^\*[^*].+\*$", lines[j].strip()):
+                    cap_txt = lines[j].strip()[1:-1].strip()
+                    i = j + 1
+                cap_typ = md_inline_to_typst(cap_txt)
+                w_pct = "99%" if print_src.endswith(".svg") else "94%"
+                typ_blocks.append(f'#os_figure("{print_src}", width: {w_pct})[{cap_typ}]\n')
+                blocks_since_chap += 1
+                continue
+
             # Blockquote / Callout `> ...`
             if stripped.startswith(">"):
                 q_lines: list[str] = []
                 while i < len(lines) and lines[i].strip().startswith(">"):
                     q_lines.append(lines[i].strip()[1:].strip())
                     i += 1
-                joined_q = " ".join(q_lines)
+                if q_lines and q_lines[0].startswith("[!"):
+                    q_lines = q_lines[1:]
+                joined_q = " ".join(q_lines).strip()
                 m_bt = re.match(r"^\*\*([^*]+)\*\*\s*(.*)$", joined_q)
                 if m_bt:
                     b_title = strip_emojis(m_bt.group(1)).rstrip(":")
@@ -159,7 +181,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                     elif ncols == 3:
                         col_spec = "(30%, 24%, 46%)"
                     elif ncols == 4:
-                        col_spec = "(26%, 22%, 22%, 30%)"
+                        col_spec = "(22%, 24%, 24%, 30%)"
                     elif ncols == 6:
                         col_spec = "(18%, 18%, 18%, 17%, 13%, 16%)"
                     else:
@@ -297,7 +319,7 @@ def convert_os_chapters_to_typst(lang: str) -> str:
                 if (
                     not nxt_s
                     or nxt_s == "---"
-                    or nxt_s.startswith(("```", "#", ">", "|"))
+                    or nxt_s.startswith(("```", "#", ">", "|", "!["))
                     or re.match(r"^[-*]\s+", nxt_s)
                     or re.match(r"^\d+\.\s+", nxt_s)
                 ):
@@ -610,7 +632,7 @@ def build_os_interior_typst(lang: str, wireo: bool = False) -> str:
 )
 
 #show raw.where(block: false): it => {{
-  if it.text.len() <= 18 {{
+  if it.text.len() <= 11 {{
     box(
       fill: luma(242),
       stroke: 0.35pt + luma(205),

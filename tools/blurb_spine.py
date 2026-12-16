@@ -24,6 +24,8 @@ DEFAULT_PDFS = [
     REPO_ROOT / "dist" / "print" / "klastos-system-manual-ro-6x9.pdf",
     REPO_ROOT / "dist" / "print" / "klastscript-manual-en-6x9.pdf",
     REPO_ROOT / "dist" / "print" / "klastscript-manual-ro-6x9.pdf",
+    REPO_ROOT / "dist" / "print" / "klastos-ai-manual-en-6x9.pdf",
+    REPO_ROOT / "dist" / "print" / "klastos-ai-manual-ro-6x9.pdf",
 ]
 
 # Blurb 6 x 9 in Trade Book physical constants
@@ -77,6 +79,10 @@ def companion_wireo_covers(pdf_path: Path) -> tuple[Path, Path] | None:
         return d / "os-cover-front-en-wireo.pdf", d / "os-cover-back-en-wireo.pdf"
     if name.startswith("klastos-system-manual-ro-wireo"):
         return d / "os-cover-front-ro-wireo.pdf", d / "os-cover-back-ro-wireo.pdf"
+    if name.startswith("klastos-ai-manual-en-wireo"):
+        return d / "ai-cover-front-en-wireo.pdf", d / "ai-cover-back-en-wireo.pdf"
+    if name.startswith("klastos-ai-manual-ro-wireo"):
+        return d / "ai-cover-front-ro-wireo.pdf", d / "ai-cover-back-ro-wireo.pdf"
     return None
 
 
@@ -224,6 +230,8 @@ def main() -> int:
             REPO_ROOT / "dist" / "print" / "wireo" / "klastos-system-manual-ro-wireo-6x9.pdf",
             REPO_ROOT / "dist" / "print" / "wireo" / "klastscript-manual-en-wireo-6x9.pdf",
             REPO_ROOT / "dist" / "print" / "wireo" / "klastscript-manual-ro-wireo-6x9.pdf",
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastos-ai-manual-en-wireo-6x9.pdf",
+            REPO_ROOT / "dist" / "print" / "wireo" / "klastos-ai-manual-ro-wireo-6x9.pdf",
         ]
     else:
         targets = DEFAULT_PDFS

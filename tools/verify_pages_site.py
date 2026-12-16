@@ -268,7 +268,7 @@ def verify_markdown_links(docs_dir: Path) -> tuple[int, list[str]]:
     link_re = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
     fence_re = re.compile(r"^\s*(```|~~~)")
 
-    for sub in ("manual", "os-manual"):
+    for sub in ("manual", "os-manual", "ai-manual"):
         root = docs_dir / sub
         if not root.is_dir():
             continue

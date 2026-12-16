@@ -5,12 +5,14 @@
 # Reproducible Blurb.com 6 x 9 in (152.4 x 228.6 mm) Print-Ready PDF & Cover Build Pipeline
 #
 # Modes:
-#   bash tools/build_manual_pdf.sh --all         (default: builds paperback Volume I + Volume II in dist/print/)
+#   bash tools/build_manual_pdf.sh --all         (default: builds paperback Volumes I, II & III in dist/print/)
 #   bash tools/build_manual_pdf.sh --os          (builds paperback Volume I in dist/print/)
 #   bash tools/build_manual_pdf.sh --kids        (builds paperback Volume II in dist/print/)
-#   bash tools/build_manual_pdf.sh --wireo       (builds Wire-O Softcover Volume I + Volume II in dist/print/wireo/)
+#   bash tools/build_manual_pdf.sh --ai          (builds paperback Volume III in dist/print/)
+#   bash tools/build_manual_pdf.sh --wireo       (builds Wire-O Softcover Volumes I, II & III in dist/print/wireo/)
 #   bash tools/build_manual_pdf.sh --wireo-os    (builds Wire-O Softcover Volume I in dist/print/wireo/)
 #   bash tools/build_manual_pdf.sh --wireo-kids  (builds Wire-O Softcover Volume II in dist/print/wireo/)
+#   bash tools/build_manual_pdf.sh --wireo-ai    (builds Wire-O Softcover Volume III in dist/print/wireo/)
 #
 # Outputs in dist/print/:
 #   Volume I (Technical Reference — Inverted #0D1117 Dark Charcoal Cover):
@@ -23,18 +25,25 @@
 #     - dist/print/klastscript-manual-ro-6x9.pdf
 #     - dist/print/cover-front-en.pdf & .png      (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
 #     - dist/print/cover-front-ro.pdf & .png      (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
+#   Volume III (AI & Nano-Transformer Edition — Deep Blueprint Indigo #0B192C Cover):
+#     - dist/print/klastos-ai-manual-en-6x9.pdf
+#     - dist/print/klastos-ai-manual-ro-6x9.pdf
+#     - dist/print/ai-cover-front-en.pdf & .png   (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
+#     - dist/print/ai-cover-front-ro.pdf & .png   (6.25 x 9.25 in = 1875 x 2775 px @ 300 DPI)
 
 set -euo pipefail
 
 MODE="${1:---all}"
 BUILD_OS=0
 BUILD_KIDS=0
+BUILD_AI=0
 WIREO_MODE=0
 
 case "$MODE" in
     --all)
         BUILD_OS=1
         BUILD_KIDS=1
+        BUILD_AI=1
         ;;
     --os)
         BUILD_OS=1
@@ -42,9 +51,13 @@ case "$MODE" in
     --kids)
         BUILD_KIDS=1
         ;;
+    --ai)
+        BUILD_AI=1
+        ;;
     --wireo)
         BUILD_OS=1
         BUILD_KIDS=1
+        BUILD_AI=1
         WIREO_MODE=1
         ;;
     --wireo-os)
@@ -55,8 +68,12 @@ case "$MODE" in
         BUILD_KIDS=1
         WIREO_MODE=1
         ;;
+    --wireo-ai)
+        BUILD_AI=1
+        WIREO_MODE=1
+        ;;
     *)
-        echo "[ERROR] Unknown mode '$MODE'. Expected --all, --os, --kids, --wireo, --wireo-os, or --wireo-kids." >&2
+        echo "[ERROR] Unknown mode '$MODE'. Expected --all, --os, --kids, --ai, --wireo, --wireo-os, --wireo-kids, or --wireo-ai." >&2
         exit 1
         ;;
 esac
@@ -201,6 +218,41 @@ if [ "$WIREO_MODE" -eq 1 ]; then
             )
         done
     fi
+
+    if [ "$BUILD_AI" -eq 1 ]; then
+        echo "==> [Volume III • Wire-O] Generating AI Demystified Wire-O Typst manuscripts (22mm gutter) & front/back covers..."
+        python3 tools/compile_ai_manual_typst.py --wireo
+
+        echo "==> [Volume III • Wire-O] Compiling Blurb 6x9 Wire-O interior PDFs & spineless #0B192C Front/Back Covers..."
+        for lang in en ro; do
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+                "dist/print/build/ai-manual-${lang}-wireo.typ" \
+                "dist/print/wireo/klastos-ai-manual-${lang}-wireo-6x9.pdf"
+
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/ai-cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/ai-cover-front-${lang}-wireo.pdf"
+
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/ai-cover-front-${lang}-wireo.typ" \
+                "dist/print/wireo/ai-cover-front-${lang}-wireo.png"
+
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+                "dist/print/build/ai-cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/ai-cover-back-${lang}-wireo.pdf"
+
+            compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+                "dist/print/build/ai-cover-back-${lang}-wireo.typ" \
+                "dist/print/wireo/ai-cover-back-${lang}-wireo.png"
+
+            PREFLIGHT_PDFS+=("dist/print/wireo/klastos-ai-manual-${lang}-wireo-6x9.pdf")
+            COVER_PNGS+=(
+                "dist/print/wireo/ai-cover-front-${lang}-wireo.png"
+                "dist/print/wireo/ai-cover-back-${lang}-wireo.png"
+            )
+        done
+    fi
 else
     if [ "$BUILD_OS" -eq 1 ]; then
         echo "==> [Volume I] Generating KlastOS System Architecture & User Manual Typst manuscripts & dark covers..."
@@ -256,6 +308,35 @@ else
 
         PREFLIGHT_PDFS+=("dist/print/klastscript-manual-en-6x9.pdf" "dist/print/klastscript-manual-ro-6x9.pdf")
         COVER_PNGS+=("dist/print/cover-front-en.png" "dist/print/cover-front-ro.png")
+    fi
+
+    if [ "$BUILD_AI" -eq 1 ]; then
+        echo "==> [Volume III] Generating AI Demystified & Nano-Transformer Typst manuscripts & #0B192C front covers..."
+        python3 tools/compile_ai_manual_typst.py
+
+        echo "==> [Volume III] Compiling Blurb 6x9 interior PDFs & 300 DPI #0B192C Front Covers (zero-warning mode)..."
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+            dist/print/build/ai-manual-en.typ dist/print/klastos-ai-manual-en-6x9.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            --input "emoji_font=$EMOJI_FONT" --input "has_emoji=$HAS_EMOJI" \
+            dist/print/build/ai-manual-ro.typ dist/print/klastos-ai-manual-ro-6x9.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/ai-cover-front-en.typ dist/print/ai-cover-front-en.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/ai-cover-front-en.typ dist/print/ai-cover-front-en.png
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" \
+            dist/print/build/ai-cover-front-ro.typ dist/print/ai-cover-front-ro.pdf
+
+        compile_typst_strict --root dist/print --input "body_font=$BODY_FONT" --ppi 300 \
+            dist/print/build/ai-cover-front-ro.typ dist/print/ai-cover-front-ro.png
+
+        PREFLIGHT_PDFS+=("dist/print/klastos-ai-manual-en-6x9.pdf" "dist/print/klastos-ai-manual-ro-6x9.pdf")
+        COVER_PNGS+=("dist/print/ai-cover-front-en.png" "dist/print/ai-cover-front-ro.png")
     fi
 fi
 

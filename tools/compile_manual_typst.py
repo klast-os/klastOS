@@ -216,16 +216,16 @@ def normalize_code_block(code_lines: list[str], tag: str, max_cols: int = 56) ->
 
 def inject_inline_code_wrap_hints(inner: str) -> str:
     """Clamps excessive inline decorative runs and inserts zero-width wrap hints (`\\u200b`)
-    after `|`, `/`, `::`, and `,` inside long unbroken inline-code tokens so narrow table
+    after `|`, `/`, `::`, `,`, `-`, and `_` inside long unbroken inline-code tokens so narrow table
     cells and margins never overflow."""
     s = clamp_decoration_runs(inner, 44)
-    if len(s) <= 18:
+    if len(s) <= 11:
         return s
 
     def hint_token(tok: str) -> str:
-        if len(tok) <= 16:
+        if len(tok) <= 11:
             return tok
-        t = re.sub(r"(\||::|/|,)(?=\S)", "\\1\u200b", tok)
+        t = re.sub(r"(\||::|/|,|-|_)(?=\S)", "\\1\u200b", tok)
         return t
 
     return " ".join(hint_token(part) for part in s.split(" "))
@@ -350,7 +350,7 @@ def md_inline_to_typst(text: str) -> str:
                     i = end + 1
                     continue
             ch = p[i]
-            if ch in ("\\", "#", "@", "<", ">", "$", "*", "_", "~", "["):
+            if ch in ("\\", "#", "@", "<", ">", "$", "*", "_", "~", "[", ";"):
                 out_chars.append("\\" + ch)
             elif ch == "]":
                 out_chars.append("\\]")
@@ -581,7 +581,7 @@ def convert_md_lines_to_typst(lines: list[str], lang: str, allow_pagebreaks: boo
                     else:
                         col_spec = "(26%, 30%, 44%)"
                 elif ncols == 4:
-                    col_spec = "(26%, 28%, 10%, 36%)"
+                    col_spec = "(22%, 24%, 24%, 30%)"
                 elif ncols == 6:
                     col_spec = "(6.5%, 33.0%, 11.5%, 19.0%, 12.5%, 17.5%)"
                 else:
@@ -602,7 +602,7 @@ def convert_md_lines_to_typst(lines: list[str], lang: str, allow_pagebreaks: boo
                     for ci, c in enumerate(padded):
                         body_cells_list.append(fmt_table_cell(c, ci))
                 body_joined = ",\n    ".join(body_cells_list)
-                compact_arg = "compact: true, " if is_compact else ""
+                compact_arg = "compact: true, " if is_compact else ("font_size: 7.9pt, " if ncols == 4 else "")
                 typ_blocks.append(
                     f"#book_table({compact_arg}columns: {col_spec}, header: ({hdr_cells},),\n    {body_joined}\n)\n"
                 )
@@ -1200,7 +1200,7 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
 )
 
 #show raw.where(block: false): it => {{
-  if it.text.len() <= 18 {{
+  if it.text.len() <= 11 {{
     box(
       fill: luma(242),
       stroke: 0.35pt + luma(205),
@@ -1482,14 +1482,16 @@ def build_interior_typst(lang: str, wireo: bool = False) -> str:
   ]
 }}
 
-#let book_table(compact: false, columns: (), header: (), ..cells) = {{
-  set text(size: if compact {{ 7.9pt }} else {{ 8.7pt }}, hyphenate: not compact)
-  show raw: set text(font: "DejaVu Sans Mono", size: if compact {{ 7.2pt }} else {{ 8.0pt }})
-  set par(justify: false, leading: if compact {{ 0.40em }} else {{ 0.44em }})
+#let book_table(compact: false, font_size: none, columns: (), header: (), ..cells) = {{
+  let eff_sz = if font_size != none {{ font_size }} else if compact {{ 7.9pt }} else {{ 8.7pt }}
+  let eff_raw = if font_size != none {{ 7.2pt }} else if compact {{ 7.2pt }} else {{ 8.0pt }}
+  set text(size: eff_sz, hyphenate: not compact)
+  show raw: set text(font: "DejaVu Sans Mono", size: eff_raw)
+  set par(justify: false, leading: if (compact or font_size != none) {{ 0.40em }} else {{ 0.44em }})
   block(width: 100%, above: 3mm, below: 3.8mm, breakable: true)[
     #table(
       columns: columns,
-      inset: if compact {{ (x: 1.5mm, y: 1.5mm) }} else {{ (x: 2.2mm, y: 1.8mm) }},
+      inset: if (compact or font_size != none) {{ (x: 1.5mm, y: 1.5mm) }} else {{ (x: 2.2mm, y: 1.8mm) }},
       align: if compact {{ (center + horizon, left + horizon, center + horizon, left + horizon, center + horizon, left + horizon) }} else {{ auto }},
       stroke: 0.4pt + luma(175),
       fill: (_, row) => if row == 0 {{ luma(232) }} else if calc.odd(row) {{ white }} else {{ luma(249) }},

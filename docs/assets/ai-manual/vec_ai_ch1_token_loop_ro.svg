@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 282" width="540" height="282">
+  <rect x="1" y="1" width="538" height="280" rx="7" fill="#FFFFFF" stroke="#132B4C" stroke-width="1.4"/>
+  <text x="270" y="21" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="10.8" text-anchor="middle" fill="#0F223D">Bucla Autoregresivă — Câte un Singur Token Prezis la Fiecare Pas</text>
+
+  <!-- Step 1: Context Window -->
+  <rect x="14" y="36" width="202" height="82" rx="5" fill="#F8FAFD" stroke="#94AEC9" stroke-width="1.1"/>
+  <text x="115" y="52" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.3" text-anchor="middle" fill="#132B4C">1. Fereastra de Context (Intrare)</text>
+  <rect x="22" y="66" width="44" height="38" rx="4" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.3"/><text x="44" y="83" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.0" text-anchor="middle" fill="#0F223D">Mochi</text><text x="44" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.1" text-anchor="middle" fill="#4A6482">#14</text><rect x="70" y="66" width="44" height="38" rx="4" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.3"/><text x="92" y="83" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.0" text-anchor="middle" fill="#0F223D">a</text><text x="92" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.1" text-anchor="middle" fill="#4A6482">#21</text><rect x="118" y="66" width="44" height="38" rx="4" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.3"/><text x="140" y="83" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.0" text-anchor="middle" fill="#0F223D">aprins</text><text x="140" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.1" text-anchor="middle" fill="#4A6482">#89</text><rect x="166" y="66" width="42" height="38" rx="4" fill="#FFF7E6" stroke="#D97724" stroke-width="1.4" stroke-dasharray="3,2"/><text x="187" y="83" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="8.0" text-anchor="middle" fill="#9A4809">+LED</text><text x="187" y="97" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.0" text-anchor="middle" fill="#B45B12">#61</text>
+
+  <!-- Arrow 1 -> 2 -->
+  <line x1="216" y1="84" x2="233" y2="84" stroke="#132B4C" stroke-width="1.8"/>
+  <polygon points="237,84 230,80 230,88" fill="#132B4C"/>
+
+  <!-- Step 2: Frozen Nano-Transformer -->
+  <rect x="239" y="36" width="118" height="88" rx="6" fill="#0F223D" stroke="#0B192C" stroke-width="1.4"/>
+  <text x="298" y="54" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.7" text-anchor="middle" fill="#FDE68A">2. Nano-Transformer</text>
+  <text x="298" y="68" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#F4F7FB">300 KB Ponderi Înghețate</text>
+  <rect x="244" y="76" width="108" height="19" rx="3" fill="#1B3A63" stroke="#38BDF8" stroke-width="0.8"/>
+  <text x="298" y="88.5" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.3" text-anchor="middle" fill="#BAE6FD">Embed -> Atenție -> FFN</text>
+  <text x="298" y="112" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-style="italic" font-size="6.9" text-anchor="middle" fill="#CBD5E1">Doar Calcule (Fără Învățare)</text>
+
+  <!-- Arrow 2 -> 3 -->
+  <line x1="357" y1="84" x2="371" y2="84" stroke="#132B4C" stroke-width="1.8"/>
+  <polygon points="375,84 368,80 368,88" fill="#132B4C"/>
+
+  <!-- Step 3: Next-Token Probabilities -->
+  <rect x="377" y="36" width="150" height="106" rx="5" fill="#FDF9F1" stroke="#D9A760" stroke-width="1.2"/>
+  <text x="452" y="51" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="8.2" text-anchor="middle" fill="#783607">3. Probabilități Token Următor</text>
+  <text x="417" y="73" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.5" text-anchor="end" fill="#7C3205">LED</text><rect x="421" y="64" width="45" height="12" rx="2" fill="#D97724"/><text x="469" y="73" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.3" fill="#7C3205">74%</text><text x="493" y="73" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.1" fill="#B45309">✓ Ales</text><text x="417" y="92" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.5" text-anchor="end" fill="#2D4258">verde</text><rect x="421" y="83" width="9" height="12" rx="2" fill="#88A8C7"/><text x="433" y="92" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.3" fill="#2D4258">15%</text><text x="417" y="111" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.5" text-anchor="end" fill="#2D4258">ecran</text><rect x="421" y="102" width="5" height="12" rx="2" fill="#88A8C7"/><text x="429" y="111" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.3" fill="#2D4258">8%</text><text x="417" y="130" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.5" text-anchor="end" fill="#2D4258">...</text><rect x="421" y="121" width="5" height="12" rx="2" fill="#88A8C7"/><text x="429" y="130" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="normal" font-size="7.3" fill="#2D4258">3%</text>
+
+  <!-- Step 4: Autoregressive Feedback Loop -->
+  <path d="M 452 142 L 452 162 L 187 162 L 187 110" fill="none" stroke="#D97724" stroke-width="2.0" stroke-dasharray="5,3"/>
+  <polygon points="187,106 182.5,114 191.5,114" fill="#D97724"/>
+  <rect x="112" y="151" width="336" height="20" rx="10" fill="#FFF4E0" stroke="#D97724" stroke-width="1.1"/>
+  <text x="280" y="164" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.5" text-anchor="middle" fill="#7C3205">4. Adaugă tokenul ales „LED” la finalul contextului și repetă bucla pentru următorul token!</text>
+
+  <!-- Divider -->
+  <line x1="16" y1="184" x2="524" y2="184" stroke="#CBD5E1" stroke-width="1.0"/>
+
+  <!-- Bottom Comparison Cards: Training vs Inference -->
+  <rect x="14" y="194" width="250" height="74" rx="5" fill="#F4F6F9" stroke="#64748B" stroke-width="1.1"/>
+  <rect x="20" y="201" width="238" height="18" rx="3" fill="#334155"/>
+  <text x="139" y="213" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#F8FAFC">ANTRENARE (Comprimarea Tiparelor — O Singură Dată)</text>
+  <text x="139" y="236" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="7.4" text-anchor="middle" fill="#1E293B">Citește milioane de fraze și ajustează ponderile treptat</text>
+  <text x="139" y="252" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.3" text-anchor="middle" fill="#0F223D">Exportă fișierul static 300 KB model.bin (tipare comprimate)</text>
+
+  <rect x="276" y="194" width="250" height="74" rx="5" fill="#ECF6F8" stroke="#1B6B7A" stroke-width="1.2"/>
+  <rect x="282" y="201" width="238" height="18" rx="3" fill="#1B6B7A"/>
+  <text x="401" y="213" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#F4F7FB">INFERENȚĂ (Rulare Live pe klastOS — La Fiecare Prompt)</text>
+  <text x="401" y="236" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-size="7.4" text-anchor="middle" fill="#133B44">Încarcă model.bin (300 KB înghețat) în memoria RAM</text>
+  <text x="401" y="252" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.3" text-anchor="middle" fill="#0D313A">Execută înmulțiri și adunări INT8 înainte -> 1 token pe pas</text>
+</svg>

@@ -7,8 +7,32 @@ KlastOS separates CPU instruction-set bring-up (`crates/arch-*`), System-on-Chip
 | Platform / Board | SoC & CPU Core | Rust Target Triple | Kernel Image & Load Addr | MMIO Base | Status |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Raspberry Pi Zero / Zero W / Pi 1** | Broadcom **BCM2835**, ARM1176JZF-S (`1 GHz`, ARMv6K + VFPv2) | `targets/armv6k-none-eabihf.json` | `kernel.img` @ `0x0000_8000` | `0x2000_0000` | **Tier 1 Supported** (Hardware & QEMU `-M raspi0`) |
-| **Raspberry Pi Zero 2 W / Pi 3 B+** | Broadcom **BCM2837**, Quad Cortex-A53 (`64-bit` ARMv8-A + NEON) | `aarch64-unknown-none` | `kernel8.img` @ `0x0008_0000` | `0x3F00_0000` | **Tier 1 Supported** (Hardware & QEMU `-M raspi3b`) |
+| **Raspberry Pi Zero 2 W / Pi 3 (B, B+, A+)** | Broadcom **BCM2837 / 2837B0**, Quad Cortex-A53 (`64-bit` ARMv8-A + NEON) | `aarch64-unknown-none` | `kernel8.img` @ `0x0008_0000` | `0x3F00_0000` | **Tier 1 Supported** (Hardware & QEMU `-M raspi3b`) |
 | **Milk-V Duo S / QEMU `virt` (RISC-V)** | Sophgo **SG2000** (C906 `64-bit` RV64GC) / Generic Virt | `riscv64gc-unknown-none-elf` (`-C code-model=medany`) | `Image` @ `0x8020_0000` | Board DTB | **Portability Target** (`.cargo/config.toml` & HAL ready) |
+
+### Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 (Model B, B+ & A+) Hardware Comparison
+
+Because `klastos-bsp-rpi3` (`kernel8.img`) targets the `BCM2837` / `BCM2837B0` SoC peripheral base (`0x3F00_0000`) directly via VideoCore IV Mailbox, PL011/MiniUART, Arasan EMMC, and GPIO registers, the exact same `kernel8.img` binary boots unmodified across **Raspberry Pi Zero 2 W** (`1.0 GHz`, `512 MB` RAM), **Raspberry Pi 3 Model B** (`1.2 GHz`, `1 GB` RAM), **Raspberry Pi 3 Model B+** (`1.4 GHz`, `1 GB` RAM), and **Raspberry Pi 3 Model A+** (`1.4 GHz`, `512 MB` RAM):
+
+![Side-by-Side Scale Comparison: Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 Model B / B+](../../assets/manual/vec_elec_boards_en.svg)
+*Figure 2.0 — True `1:1` physical scale comparison between **Raspberry Pi Zero / Zero 2 W** (`65 × 30 mm`) and **Raspberry Pi 3 Model B / B+** (`85 × 56 mm`; Model A+ trims the Ethernet/4-USB bay at `65 × 56 mm`), oriented vertically with `microSD` at the top to match Pin 1 (`3.3V`, top-left square pad) across all GPIO wiring diagrams.*
+
+#### Identical 40-Pin GPIO Pinout & Pi 3 B+ PoE Header Caution
+
+Across **Raspberry Pi Zero / Zero W**, **Raspberry Pi Zero 2 W**, and **Raspberry Pi 3 (Model B, B+, and A+)**:
+- **100% Identical 40-Pin GPIO Header:** The `2 × 20` (`2.54 mm` pitch) header layout is physically and electrically identical on every board. Every power rail (`3.3V` on `Pins 1, 17`; `5V` on `Pins 2, 4`; `GND` on `Pins 6, 9, 14, 20, 25, 30, 34, 39`) and every `GpioActor`-allowlisted BCM channel (`17, 27, 22, 23, 24, 25, 18, 12, 4, 2, 3`, plus `5, 6, 13, 16, 19, 20, 21, 26`) occupies the exact same physical pin position. Consequently, **all 11 breadboard wiring diagrams and all `.ks` programs in the KlastScript manual run without changing a single wire or line of code**.
+
+> **Hardware Warning — 4-Pin PoE Header on Raspberry Pi 3 Model B+:** Immediately adjacent to `Pins 37–40` of the 40-pin GPIO block on the **Pi 3 Model B+** sits a separate **`2 × 2` (4-pin) PoE header** carrying raw `RJ45` Ethernet transformer center-taps for an official PoE HAT. **Do not connect breadboard jumper wires or sensors to this 4-pin PoE header**; always orient wires from **Pin 1 (`3.3V`, square pad near the `microSD` end)** on the main 40-pin header.
+
+| Specification | Pi Zero / Zero W | Pi Zero 2 W | Pi 3 Model B / B+ *(and A+)* |
+| :--- | :--- | :--- | :--- |
+| **Dimensions** | `65 × 30 mm` | `65 × 30 mm` | `85 × 56 mm` (`3B` / `3B+`); `65 × 56 mm` (`3A+`) |
+| **Video, USB & LAN Ports** | `mini-HDMI` + `1 × micro-USB OTG` + `micro-USB PWR` | `mini-HDMI` + `1 × micro-USB OTG` + `micro-USB PWR` | Full-size `HDMI` + `4 × USB-A` + `RJ45` (`3B` `100M` / `3B+` `GbE-USB2`); `1 × USB-A`, no `RJ45` (`3A+`) |
+| **Factory-Soldered 40-Pin GPIO** | Pre-soldered on **`WH`** SKUs (unpopulated on base SKUs) | Pre-soldered on **`Zero 2 WH`** (unpopulated on base SKU) | **Always factory-soldered** on `3B`, `3B+`, `3A+` *(separate 4-pin PoE header on `3B+` — do not use!)* |
+| **Kernel Image & SoC** | **`kernel.img`** (`BCM2835` `32-bit` ARMv6K @ `0x8000`) | **`kernel8.img`** (`BCM2837` `64-bit` AArch64 @ `0x80000`) | **`kernel8.img`** (`BCM2837` `1.2 GHz` on `3B`; `BCM2837B0` `1.4 GHz` on `3B+`/`3A+` @ `0x80000`) |
+| **USB Host vs. USB Gadget** | Direct `DWC2` OTG: **USB Host** (keyboard via OTG) & **USB Gadget** (`CDC-ECM`) | Direct `DWC2` OTG: **USB Host** (keyboard via OTG) & **USB Gadget** (`CDC-ECM`) | **USB Host-only** on `3B`/`3B+` via onboard `LAN9514`/`LAN7515` hub (direct `USB-A` keyboard; `3A+` retains direct OTG) |
+| **Wi-Fi Chipset & Firmware** | `CYW43438` / `43430` (`2.4 GHz`, `brcmfmac43430-sdio`) | `CYW43436` (`2.4 GHz`, `brcmfmac43436-sdio`) | `CYW43438` (`brcmfmac43430-sdio`) on `3B`; **`CYW43455`** (`2.4/5 GHz` 802.11ac, `brcmfmac43455-sdio`) on `3B+` & `3A+` |
+| **Recommended Power Supply** | `5V / 1.2A+` adapter or `≥2,000 mAh` USB power bank | `5V / 2.0A` adapter or `≥2,000 mAh` (`2A`) power bank | **`5V / 2.5A` regulated micro-USB supply** (provides high `5V` servo headroom; `≥5,000 mAh` `2A+` bank for portable use) |
 
 ### How `const BASE: usize` Unifies BCM2835 and BCM2837
 
@@ -101,7 +125,7 @@ make fetch-firmware
 
 `make build` produces three artifacts in the repository root:
 - `kernel.img` (~917 KiB) — 32-bit ARMv6K hard-float binary for **Raspberry Pi Zero / Zero W**.
-- `kernel8.img` (~848 KiB) — 64-bit AArch64 binary for **Raspberry Pi Zero 2 W / Pi 3 B+**.
+- `kernel8.img` (~848 KiB) — 64-bit AArch64 binary for **Raspberry Pi Zero 2 W / Pi 3 (Model B, B+, and A+)**.
 - `sd.img` (64 MiB) — standard MBR + FAT32 image pre-populated with `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (English examples), `/examples/ro/*.ks` (Romanian examples), `/manual/*`, `/os-manual/*`, and `/firmware/*` (left clean without `/.welcomed` so the First-Boot Welcome Guide appears automatically on initial boot).
 
 ### Flashing & Configuring a Physical Raspberry Pi microSD Card
@@ -109,7 +133,7 @@ make fetch-firmware
 1. Format a microSD card (2 GB–32 GB) as **MBR + FAT32** (`MS-DOS (FAT32)` in macOS Disk Utility or `mkfs.vfat -F 32` on Linux).
 2. Copy the official Raspberry Pi VideoCore GPU firmware files onto the FAT32 root:
    - `bootcode.bin`, `start.elf`, and `fixup.dat` (from the official `raspberrypi/firmware` `boot/` repository).
-3. Copy `kernel.img` (Pi Zero / Zero W) **and/or** `kernel8.img` (Pi Zero 2 W / Pi 3 B+) onto the root of the SD card, along with `/examples/`, `/manual/`, `/os-manual/`, `/bookmarks.md`, and `/firmware/` (`brcmfmac43430-sdio.{bin,txt}` for Pi Zero W; `brcmfmac43436-sdio.{bin,txt}` for Pi Zero 2 W).
+3. Copy `kernel.img` (Pi Zero / Zero W) **and/or** `kernel8.img` (Pi Zero 2 W / Pi 3 B, B+, A+) onto the root of the SD card, along with `/examples/`, `/manual/`, `/os-manual/`, `/bookmarks.md`, and `/firmware/` (`brcmfmac43430-sdio.{bin,txt}` for Pi Zero W & Pi 3 B; `brcmfmac43436-sdio.{bin,txt}` for Pi Zero 2 W; `brcmfmac43455-sdio.{bin,txt}` for Pi 3 B+ & Pi 3 A+).
 4. Create **`config.txt`** in the root of the SD card:
    ```ini
    # KlastOS Bare-Metal Raspberry Pi config.txt
@@ -122,7 +146,7 @@ make fetch-firmware
    framebuffer_height=768
    framebuffer_depth=32
    # Automatically selected by start.elf, or pin explicitly:
-   # arm_64bit=1         # Uses kernel8.img on Pi Zero 2 W / Pi 3B+
+   # arm_64bit=1         # Uses kernel8.img on Pi Zero 2 W / Pi 3 (B, B+, A+)
    ```
 5. *(Optional Configuration Files for Milestone 7 Wireless & Mail Services)*: You may pre-create `/wifi.conf` and `/mail.conf` on the FAT32 root (schemas documented in Chapter 5 and the Appendix).
 
@@ -146,7 +170,7 @@ make run-net-rpi-zero2
 ### Serial SLIP & USB Ethernet Gadget (`CDC-ECM`) Connectivity
 
 - **Live SLIP Transport (`v0.1.0` Built-in):** `NetActor` binds `SlipNetDevice` over `MiniUart` (`UART1`) at 115,200 8N1 (`MAC 02:4b:4c:53:54:01`, IPv4 `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`). When paired with `python3 tools/slip_gateway.py` over a host USB-UART cable or QEMU named pipe, KlastOS performs live DNS lookups, SNTPv4 clock synchronization, ICMP ping, HTTP/1.1, and full **TLS 1.3** HTTPS fetches (`klast https://en.wikipedia.org/wiki/Microkernel`). Even with zero host cable attached, `SlipNetDevice` includes an embedded virtual responder answering `klastos.host` over HTTP and TLS 1.3 for offline verification!
-- **USB Ethernet Gadget (`CDC-ECM` over Synopsys DWC2 OTG — Hardware Deployment):** Because `NetActor<D: NetDevice, R, C>` is generic over `klastos_hal::NetDevice`, plugging the Raspberry Pi Zero's `USB` data micro-USB port into a macOS or Linux laptop (with a DWC2 `CDC-ECM` `NetDevice` implementation) exposes a standard plug-and-play virtual Ethernet NIC (`usb0` on Linux, `enX` USB LAN on macOS). Simply enable Internet Sharing on macOS (*System Settings -> General -> Sharing -> Internet Sharing*) or `nmcli connection modify usb0 ipv4.method shared` on Linux, and KlastOS automatically acquires an IPv4 lease and NTP timestamp via `smoltcp` DHCPv4.
+- **USB Ethernet Gadget (`CDC-ECM` over Synopsys DWC2 OTG — Hardware Deployment):** Because `NetActor<D: NetDevice, R, C>` is generic over `klastos_hal::NetDevice`, plugging the `USB` OTG data port of a **Raspberry Pi Zero / Zero 2 W** (or **Pi 3 Model A+**) into a macOS or Linux laptop (with a DWC2 `CDC-ECM` `NetDevice` implementation) exposes a standard plug-and-play virtual Ethernet NIC (`usb0` on Linux, `enX` USB LAN on macOS). Simply enable Internet Sharing on macOS (*System Settings -> General -> Sharing -> Internet Sharing*) or `nmcli connection modify usb0 ipv4.method shared` on Linux, and KlastOS automatically acquires an IPv4 lease and NTP timestamp via `smoltcp` DHCPv4. *(Note: On **Raspberry Pi 3 Model B and B+**, the SoC's DWC2 USB channel sits behind the onboard `LAN9514` / `LAN7515` 4-port USB Host hub & Ethernet bridge, so USB Gadget mode is unavailable on the four `USB-A` ports—use direct `USB-A` keyboard input alongside `SLIP` over `UART1` for host networking.)*
 
 ---
 

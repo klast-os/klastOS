@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 KlastOS Contributors
 """
-Generates 14 bilingual (28 total: EN & RO) pure-vector SVG electronics & breadboard
-wiring diagrams for Chapter 12 ("Electronics & Physical Computing") of the KlastScript
-textbook, writing them to both `dist/print/assets/` (for infinite-DPI Blurb 6x9 Typst
-print embedding) and `docs/assets/manual/` (for Markdown readers & GitHub Pages).
+Generates 15 bilingual (30 total: EN & RO) pure-vector SVG electronics, board-comparison,
+& breadboard wiring diagrams for Chapter 12 ("Electronics & Physical Computing") of the
+KlastScript textbook and Chapter 2 of the KlastOS System Manual, writing them to both
+`dist/print/assets/` (for infinite-DPI Blurb 6x9 Typst print embedding) and
+`docs/assets/manual/` (for Markdown readers & GitHub Pages).
 """
 
 from __future__ import annotations
@@ -103,6 +104,267 @@ def pi_header_box(x: int, y: int, pins_list: list[tuple[str, str, str]]) -> str:
 def generate_electronics_svgs() -> None:
     for lang in ("en", "ro"):
         en = lang == "en"
+
+        # =====================================================================
+        # 0. Hardware Comparison: Pi Zero / Zero 2 W (65x30mm) vs Pi 3 B/B+ (85x56mm)
+        #    True 1:1 relative scale (2.40 px/mm), vertical orientation (microSD at top)
+        #    matching Section 12.3's 40-pin GPIO map (Pin 1 = top-left of header).
+        # =====================================================================
+        t0 = (
+            "Raspberry Pi Zero / Zero 2 W (65×30 mm) vs. Raspberry Pi 3 Model B / B+ (85×56 mm)"
+            if en
+            else "Raspberry Pi Zero / Zero 2 W (65×30 mm) vs. Raspberry Pi 3 Model B / B+ (85×56 mm)"
+        )
+        z_sub = "65 × 30 mm  (Zero W / Zero 2 WH)" if en else "65 × 30 mm  (Zero W / Zero 2 WH)"
+        p3_sub = "85 × 56 mm  (Pi 3 A+: 65 × 56 mm)" if en else "85 × 56 mm  (Pi 3 A+: 65 × 56 mm)"
+        mhdmi_sub = "(adapter needed)" if en else "(cu adaptor)"
+        otg_sub = "(Keyboard / Gadget)" if en else "(Tastatură / Gadget)"
+        z_pwr_sub = "(5V Power In)" if en else "(Alimentare 5V)"
+        p3_pwr_lbl = "5V / 2.5A PWR" if en else "5V / 2,5A PWR"
+        p3_pwr_sub = "(micro-USB)" if en else "(micro-USB)"
+        p3_hdmi_lbl = "Full-Size HDMI" if en else "HDMI Normal"
+        p3_hdmi_sub = "(direct cable)" if en else "(cablu direct)"
+        p3_av_lbl = "3.5mm Audio" if en else "Audio 3,5mm"
+        p3_usb_sub = "(Keyboard / Mouse)" if en else "(Tastatură / Mouse)"
+        gpio_box_l1 = "Identical" if en else "Conector"
+        gpio_box_l2 = "40-Pin GPIO" if en else "40 Pini GPIO"
+        gpio_box_l3 = "(Pins 1–40)" if en else "100% Identic!"
+        poe_l1 = "4-Pin PoE Header (Pi 3 B+)" if en else "Conector 4 Pini PoE (Pi 3 B+)"
+        poe_l2 = "Do not use / Do not wire!" if en else "Nu conecta fire aici!"
+        foot_b0 = (
+            "True 1:1 Scale  •  Identical 40-Pin GPIO Header = All 11 Wiring Diagrams & .ks Scripts Work Unchanged!"
+            if en
+            else "Scară Reală 1:1  •  Cei 40 de Pini GPIO Sunt Identici = Toate Cele 11 Proiecte și Programe .ks Merg Neschimbat!"
+        )
+
+        # Mounting holes helper (gold ring + dark drill hole)
+        def mhole(cx: float, cy: float) -> str:
+            return (
+                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="3.8" fill="#EAB308" stroke="#854D0E" stroke-width="0.8"/>'
+                f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="2.0" fill="#FFFDF8" stroke="#0C291F" stroke-width="0.6"/>'
+            )
+
+        # 40-pin (2x20) vertical header helper: Pin 1 (3.3V) top-left square pad, Pin 2 (5V) top-right
+        def gpio40_vertical(hx: float, hy: float) -> str:
+            # Shroud width=14.4, height=122.0 (20 * 2.54mm * 2.40px/mm = 121.92px)
+            px_odd = hx + 4.1
+            px_even = hx + 10.3
+            els = [
+                f'<rect x="{hx:.1f}" y="{hy:.1f}" width="14.4" height="122.0" rx="1.6" fill="#111827" stroke="#020617" stroke-width="1.0"/>'
+            ]
+            for r in range(20):
+                py = hy + 3.05 + r * 6.10
+                if r == 0:
+                    # Pin 1 (3.3V): bright square gold pad + red orientation rim
+                    els.append(
+                        f'<rect x="{px_odd - 2.4:.2f}" y="{py - 2.4:.2f}" width="4.8" height="4.8" rx="0.6" fill="#FBBF24" stroke="#DC2626" stroke-width="1.1"/>'
+                    )
+                    # Pin 2 (5V): warm red-tinted pin
+                    els.append(
+                        f'<circle cx="{px_even:.2f}" cy="{py:.2f}" r="1.85" fill="#FCA5A5" stroke="#DC2626" stroke-width="0.75"/>'
+                    )
+                else:
+                    els.append(
+                        f'<circle cx="{px_odd:.2f}" cy="{py:.2f}" r="1.6" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>'
+                        f'<circle cx="{px_even:.2f}" cy="{py:.2f}" r="1.6" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>'
+                    )
+            return "".join(els)
+
+        z_holes = "".join(
+            mhole(cx, cy)
+            for cx, cy in ((114.4, 90.4), (169.6, 90.4), (114.4, 229.6), (169.6, 229.6))
+        )
+        p3_holes = "".join(
+            mhole(cx, cy)
+            for cx, cy in ((346.4, 90.4), (464.0, 90.4), (346.4, 229.6), (464.0, 229.6))
+        )
+
+        svg0 = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 356" width="500" height="356">
+  <rect x="1" y="1" width="498" height="354" rx="7" fill="#FFFDF8" stroke="#D9A760" stroke-width="1.4"/>
+  <text x="250" y="19" font-family="{FONT_SANS}" font-weight="bold" font-size="9.6" text-anchor="middle" fill="#231C18">{esc(t0)}</text>
+
+  <!-- Left Title Pill: Pi Zero / Zero 2 W -->
+  <rect x="16" y="28" width="188" height="25" rx="4.5" fill="#EDF7F7" stroke="#2F7D80" stroke-width="1.1"/>
+  <text x="110" y="39.5" font-family="{FONT_SANS}" font-weight="bold" font-size="8.1" text-anchor="middle" fill="#134B4E">Raspberry Pi Zero / Zero 2 W</text>
+  <text x="110" y="49.5" font-family="{FONT_MONO}" font-size="6.8" text-anchor="middle" fill="#2F7D80">{esc(z_sub)}</text>
+
+  <!-- Right Title Pill: Pi 3 Model B / B+ (& A+) -->
+  <rect x="284" y="28" width="202" height="25" rx="4.5" fill="#EDF7F7" stroke="#2F7D80" stroke-width="1.1"/>
+  <text x="385" y="39.5" font-family="{FONT_SANS}" font-weight="bold" font-size="8.1" text-anchor="middle" fill="#134B4E">Raspberry Pi 3 Model B / B+</text>
+  <text x="385" y="49.5" font-family="{FONT_MONO}" font-size="6.8" text-anchor="middle" fill="#2F7D80">{esc(p3_sub)}</text>
+
+  <!-- ==================== LEFT BOARD: PI ZERO / ZERO 2 W (30x65 mm @ 2.4 px/mm = 72x156 px) ==================== -->
+  <!-- microSD card protruding at top-left -->
+  <rect x="121" y="74" width="22" height="10" rx="1.6" fill="#334155" stroke="#0F172A" stroke-width="1.0"/>
+  <text x="132" y="71" font-family="{FONT_MONO}" font-weight="bold" font-size="6.3" text-anchor="middle" fill="#334155">microSD</text>
+
+  <!-- Pi Zero Green PCB (x=106..178, y=82..238) -->
+  <rect x="106" y="82" width="72" height="156" rx="7.0" fill="#1B5E3A" stroke="#0D331E" stroke-width="1.5"/>
+  {z_holes}
+
+  <!-- Pi Zero Left-Edge Ports: mini-HDMI, micro-USB OTG, micro-USB PWR -->
+  <rect x="102.5" y="101" width="9.5" height="22" rx="1.3" fill="#CBD5E1" stroke="#334155" stroke-width="1.1"/>
+  <line x1="88" y1="112" x2="102" y2="112" stroke="#475569" stroke-width="1.1"/>
+  <text x="85" y="110" font-family="{FONT_MONO}" font-weight="bold" font-size="7.3" text-anchor="end" fill="#1E293B">mini-HDMI</text>
+  <text x="85" y="119" font-family="{FONT_SANS}" font-size="6.4" text-anchor="end" fill="#64748B">{esc(mhdmi_sub)}</text>
+
+  <rect x="103" y="174" width="8" height="15" rx="1.2" fill="#CBD5E1" stroke="#334155" stroke-width="1.1"/>
+  <line x1="88" y1="181.5" x2="102.5" y2="181.5" stroke="#475569" stroke-width="1.1"/>
+  <text x="85" y="179.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.1" text-anchor="end" fill="#1E293B">micro-USB OTG</text>
+  <text x="85" y="188.5" font-family="{FONT_SANS}" font-size="6.4" text-anchor="end" fill="#64748B">{esc(otg_sub)}</text>
+
+  <rect x="103" y="204" width="8" height="15" rx="1.2" fill="#CBD5E1" stroke="#334155" stroke-width="1.1"/>
+  <line x1="88" y1="211.5" x2="102.5" y2="211.5" stroke="#475569" stroke-width="1.1"/>
+  <text x="85" y="209.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.1" text-anchor="end" fill="#1E293B">micro-USB PWR</text>
+  <text x="85" y="218.5" font-family="{FONT_SANS}" font-size="6.4" text-anchor="end" fill="#64748B">{esc(z_pwr_sub)}</text>
+
+  <!-- Pi Zero SoC + RF Shield + CSI -->
+  <rect x="122" y="128" width="25" height="25" rx="2" fill="#1E293B" stroke="#64748B" stroke-width="0.9"/>
+  <text x="134.5" y="139" font-family="{FONT_MONO}" font-weight="bold" font-size="5.1" text-anchor="middle" fill="#F8FAFC">BCM2835</text>
+  <text x="134.5" y="146" font-family="{FONT_MONO}" font-size="4.9" text-anchor="middle" fill="#CBD5E1">/ RP3A0</text>
+  <rect x="125" y="162" width="19" height="16" rx="1.5" fill="#E2E8F0" stroke="#64748B" stroke-width="0.9"/>
+  <text x="134.5" y="172" font-family="{FONT_MONO}" font-weight="bold" font-size="4.8" text-anchor="middle" fill="#334155">Wi-Fi</text>
+  <rect x="127" y="232" width="26" height="4.2" rx="1" fill="#E2E8F0" stroke="#475569" stroke-width="0.8"/>
+
+  <!-- Pi Zero 40-Pin GPIO Header (x=162.2, y=99.0, 20 rows -> y=99..221) -->
+  {gpio40_vertical(162.2, 99.0)}
+  <text x="159.5" y="104.0" font-family="{FONT_MONO}" font-weight="bold" font-size="5.6" text-anchor="end" fill="#FDE68A">1</text>
+  <text x="172.5" y="96.5" font-family="{FONT_MONO}" font-weight="bold" font-size="5.6" text-anchor="middle" fill="#FECACA">2</text>
+  <text x="160.0" y="220.0" font-family="{FONT_MONO}" font-size="5.2" text-anchor="end" fill="#D1FAE5">39/40</text>
+
+  <!-- Bright Pin 1 (3.3V) Visual Marker for Pi Zero -->
+  <rect x="155" y="58" width="84" height="17" rx="4" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4"/>
+  <text x="197" y="69.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.3" text-anchor="middle" fill="#92400E">★ Pin 1 (3.3V)</text>
+  <line x1="176" y1="75" x2="167.2" y2="98.2" stroke="#DC2626" stroke-width="1.6"/>
+  <polygon points="166.3,100.5 165.6,94.8 170.5,96.7" fill="#DC2626"/>
+
+  <!-- Pi Zero Dimensions: 30 mm horizontal & 65 mm vertical -->
+  <line x1="106" y1="250" x2="178" y2="250" stroke="#5C4A3E" stroke-width="1.1"/>
+  <line x1="106" y1="246" x2="106" y2="254" stroke="#5C4A3E" stroke-width="1.1"/>
+  <line x1="178" y1="246" x2="178" y2="254" stroke="#5C4A3E" stroke-width="1.1"/>
+  <text x="142" y="261" font-family="{FONT_MONO}" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#5C4A3E">30 mm</text>
+
+  <line x1="187" y1="82" x2="187" y2="238" stroke="#5C4A3E" stroke-width="1.0" stroke-dasharray="2.5,2"/>
+  <line x1="184" y1="82" x2="190" y2="82" stroke="#5C4A3E" stroke-width="1.0"/>
+  <line x1="184" y1="238" x2="190" y2="238" stroke="#5C4A3E" stroke-width="1.0"/>
+  <rect x="180" y="168" width="27" height="13" rx="2.5" fill="#FFFDF8"/>
+  <text x="193.5" y="177" font-family="{FONT_MONO}" font-weight="bold" font-size="6.7" text-anchor="middle" fill="#5C4A3E">65mm</text>
+
+  <!-- Shared 40-Pin GPIO Compatibility Badge in Center -->
+  <rect x="197" y="108" width="60" height="40" rx="4.5" fill="#ECFDF5" stroke="#15803D" stroke-width="1.2"/>
+  <text x="227" y="120.5" font-family="{FONT_SANS}" font-weight="bold" font-size="6.9" text-anchor="middle" fill="#14532D">{esc(gpio_box_l1)}</text>
+  <text x="227" y="130.5" font-family="{FONT_MONO}" font-weight="bold" font-size="6.7" text-anchor="middle" fill="#15803D">{esc(gpio_box_l2)}</text>
+  <text x="227" y="140.5" font-family="{FONT_SANS}" font-weight="bold" font-size="6.5" text-anchor="middle" fill="#166534">{esc(gpio_box_l3)}</text>
+  <line x1="177" y1="128" x2="197" y2="128" stroke="#15803D" stroke-width="1.2" stroke-dasharray="2.5,2"/>
+
+  <!-- ==================== RIGHT BOARD: PI 3 MODEL B / B+ (56x85 mm @ 2.4 px/mm = 134.4x204 px) ==================== -->
+  <!-- Underside microSD card tab at top -->
+  <rect x="382" y="75" width="24" height="8" rx="1.5" fill="#475569" stroke="#0F172A" stroke-width="0.9" stroke-dasharray="2,1"/>
+  <text x="378" y="80" font-family="{FONT_MONO}" font-weight="bold" font-size="6.2" text-anchor="end" fill="#334155">microSD</text>
+
+  <!-- Pi 3 Green PCB (x=338..472.4, y=82..286) -->
+  <rect x="338" y="82" width="134.4" height="204" rx="7.0" fill="#1B5E3A" stroke="#0D331E" stroke-width="1.5"/>
+  {p3_holes}
+
+  <!-- Subtle Pi 3 Model A+ (65x56 mm) reference trim line at y=82+156=238 -->
+  <line x1="340" y1="238" x2="432" y2="238" stroke="#86EFAC" stroke-width="0.9" stroke-dasharray="3,2.5"/>
+  <text x="386" y="246" font-family="{FONT_MONO}" font-size="5.5" text-anchor="middle" fill="#BBF7D0">Pi 3 A+ (65×56 mm)</text>
+
+  <!-- Top DSI ribbon connector + CYW43455 RF Shield + BCM2837B0 Metal Heatspreader + LAN7515 -->
+  <rect x="356" y="87" width="38" height="5.2" rx="1" fill="#E2E8F0" stroke="#475569" stroke-width="0.8"/>
+  <rect x="355" y="98" width="22" height="25" rx="2" fill="#E2E8F0" stroke="#64748B" stroke-width="1.0"/>
+  <text x="366" y="109" font-family="{FONT_MONO}" font-weight="bold" font-size="4.7" text-anchor="middle" fill="#1E293B">CYW</text>
+  <text x="366" y="116" font-family="{FONT_MONO}" font-weight="bold" font-size="4.7" text-anchor="middle" fill="#1E293B">43455</text>
+
+  <rect x="382" y="132" width="36" height="36" rx="3" fill="#CBD5E1" stroke="#475569" stroke-width="1.2"/>
+  <rect x="385" y="135" width="30" height="30" rx="2" fill="#E2E8F0" stroke="#94A3B8" stroke-width="0.7"/>
+  <text x="400" y="149" font-family="{FONT_MONO}" font-weight="bold" font-size="5.3" text-anchor="middle" fill="#0F172A">BCM2837</text>
+  <text x="400" y="157" font-family="{FONT_MONO}" font-size="5.0" text-anchor="middle" fill="#334155">64-bit A53</text>
+
+  <!-- CSI camera ribbon + LAN7515 chip -->
+  <rect x="348" y="185" width="36" height="5.2" rx="1" fill="#E2E8F0" stroke="#475569" stroke-width="0.8"/>
+  <rect x="394" y="196" width="20" height="20" rx="2" fill="#1E293B" stroke="#64748B" stroke-width="0.9"/>
+  <text x="404" y="208" font-family="{FONT_MONO}" font-size="4.6" text-anchor="middle" fill="#E2E8F0">LAN7515</text>
+
+  <!-- Pi 3 Left-Edge Ports: 5V/2.5A micro-USB, Full-Size HDMI, 3.5mm Audio -->
+  <rect x="335" y="100" width="8.5" height="15" rx="1.2" fill="#CBD5E1" stroke="#334155" stroke-width="1.1"/>
+  <line x1="323" y1="107.5" x2="334.5" y2="107.5" stroke="#475569" stroke-width="1.1"/>
+  <text x="320" y="105.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.1" text-anchor="end" fill="#1E293B">{esc(p3_pwr_lbl)}</text>
+  <text x="320" y="114.5" font-family="{FONT_SANS}" font-size="6.3" text-anchor="end" fill="#64748B">{esc(p3_pwr_sub)}</text>
+
+  <rect x="334.5" y="142" width="13" height="34" rx="1.6" fill="#CBD5E1" stroke="#334155" stroke-width="1.2"/>
+  <line x1="323" y1="159" x2="334" y2="159" stroke="#475569" stroke-width="1.1"/>
+  <text x="320" y="157" font-family="{FONT_MONO}" font-weight="bold" font-size="7.2" text-anchor="end" fill="#1E293B">{esc(p3_hdmi_lbl)}</text>
+  <text x="320" y="166" font-family="{FONT_SANS}" font-size="6.3" text-anchor="end" fill="#64748B">{esc(p3_hdmi_sub)}</text>
+
+  <rect x="335" y="201" width="13" height="15" rx="1.5" fill="#1E293B" stroke="#475569" stroke-width="1.0"/>
+  <rect x="332.5" y="205" width="3" height="7" rx="1" fill="#94A3B8" stroke="#334155" stroke-width="0.8"/>
+  <line x1="323" y1="208.5" x2="332" y2="208.5" stroke="#475569" stroke-width="1.1"/>
+  <text x="320" y="211" font-family="{FONT_MONO}" font-weight="bold" font-size="7.0" text-anchor="end" fill="#1E293B">{esc(p3_av_lbl)}</text>
+
+  <!-- Pi 3 Identical 40-Pin GPIO Header (x=456.6, y=99.0 -> exact same 122.0px height & row y!) -->
+  {gpio40_vertical(456.6, 99.0)}
+  <text x="453.5" y="104" font-family="{FONT_MONO}" font-weight="bold" font-size="5.6" text-anchor="end" fill="#FDE68A">1</text>
+  <text x="466.9" y="96.5" font-family="{FONT_MONO}" font-weight="bold" font-size="5.6" text-anchor="middle" fill="#FECACA">2</text>
+
+  <!-- Bright Pin 1 (3.3V) Visual Marker for Pi 3 -->
+  <rect x="404" y="58" width="84" height="17" rx="4" fill="#FEF3C7" stroke="#D97706" stroke-width="1.4"/>
+  <text x="446" y="69.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.3" text-anchor="middle" fill="#92400E">★ Pin 1 (3.3V)</text>
+  <line x1="452" y1="75" x2="459.8" y2="98.2" stroke="#DC2626" stroke-width="1.6"/>
+  <polygon points="460.6,100.5 456.4,96.5 461.4,94.8" fill="#DC2626"/>
+
+  <!-- Separate 4-Pin (2x2) PoE Header on Pi 3 B+ (next to lower-left of 40-pin GPIO block) -->
+  <rect x="438" y="213" width="13.5" height="13.5" rx="1.6" fill="#111827" stroke="#DC2626" stroke-width="1.3"/>
+  <circle cx="442.0" cy="217.0" r="1.5" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>
+  <circle cx="447.6" cy="217.0" r="1.5" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>
+  <circle cx="442.0" cy="222.6" r="1.5" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>
+  <circle cx="447.6" cy="222.6" r="1.5" fill="#FDE047" stroke="#A16207" stroke-width="0.5"/>
+  <rect x="435.5" y="210.5" width="18.5" height="18.5" rx="2.5" fill="none" stroke="#EF4444" stroke-width="1.3" stroke-dasharray="2.5,1.8"/>
+
+  <!-- Bold PoE Warning Callout Box in Clear Lower-Center Area (with pure-vector X icon) -->
+  <rect x="190" y="222" width="138" height="32" rx="4.5" fill="#FEF2F2" stroke="#DC2626" stroke-width="1.4"/>
+  <circle cx="202" cy="238" r="6.2" fill="#DC2626"/>
+  <line x1="199.3" y1="235.3" x2="204.7" y2="240.7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+  <line x1="204.7" y1="235.3" x2="199.3" y2="240.7" stroke="#FFFFFF" stroke-width="1.6" stroke-linecap="round"/>
+  <text x="265" y="235" font-family="{FONT_SANS}" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#991B1B">{esc(poe_l1)}</text>
+  <text x="265" y="247" font-family="{FONT_SANS}" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#DC2626">{esc(poe_l2)}</text>
+  <path d="M328 234 L380 234 L434 221" fill="none" stroke="#DC2626" stroke-width="1.6"/>
+  <polygon points="436.2,220.4 429.8,219.3 431.1,224.4" fill="#DC2626"/>
+
+  <!-- Pi 3 Bottom High-Speed Ports: RJ45 Ethernet + 4x USB-A (2 dual stacks) -->
+  <rect x="344" y="253" width="33" height="37" rx="2" fill="#CBD5E1" stroke="#334155" stroke-width="1.2"/>
+  <rect x="347" y="285" width="6" height="3.5" fill="#FACC15" stroke="#854D0E" stroke-width="0.5"/>
+  <rect x="368" y="285" width="6" height="3.5" fill="#22C55E" stroke="#14532D" stroke-width="0.5"/>
+  <text x="360.5" y="301" font-family="{FONT_MONO}" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#1E293B">RJ45</text>
+  <text x="360.5" y="310" font-family="{FONT_SANS}" font-weight="bold" font-size="6.6" text-anchor="middle" fill="#475569">Ethernet</text>
+
+  <rect x="388" y="255" width="32" height="35" rx="1.8" fill="#E2E8F0" stroke="#334155" stroke-width="1.2"/>
+  <line x1="391" y1="272" x2="417" y2="272" stroke="#64748B" stroke-width="0.9"/>
+  <rect x="430" y="255" width="32" height="35" rx="1.8" fill="#E2E8F0" stroke="#334155" stroke-width="1.2"/>
+  <line x1="433" y1="272" x2="459" y2="272" stroke="#64748B" stroke-width="0.9"/>
+  <path d="M388 293 L388 296 L462 296 L462 293" fill="none" stroke="#334155" stroke-width="1.1"/>
+  <text x="425" y="306" font-family="{FONT_MONO}" font-weight="bold" font-size="7.3" text-anchor="middle" fill="#1E293B">4 × USB-A</text>
+  <text x="425" y="315" font-family="{FONT_SANS}" font-size="6.4" text-anchor="middle" fill="#64748B">{esc(p3_usb_sub)}</text>
+
+  <!-- Pi 3 Dimensions: 56 mm horizontal & 85 mm vertical -->
+  <line x1="338" y1="322" x2="472.4" y2="322" stroke="#5C4A3E" stroke-width="1.1"/>
+  <line x1="338" y1="318.5" x2="338" y2="325.5" stroke="#5C4A3E" stroke-width="1.1"/>
+  <line x1="472.4" y1="318.5" x2="472.4" y2="325.5" stroke="#5C4A3E" stroke-width="1.1"/>
+  <rect x="387" y="316" width="36" height="11" fill="#FFFDF8"/>
+  <text x="405" y="324.5" font-family="{FONT_MONO}" font-weight="bold" font-size="7.1" text-anchor="middle" fill="#5C4A3E">56 mm</text>
+
+  <line x1="485" y1="82" x2="485" y2="286" stroke="#5C4A3E" stroke-width="1.0" stroke-dasharray="2.5,2"/>
+  <line x1="481.5" y1="82" x2="488.5" y2="82" stroke="#5C4A3E" stroke-width="1.0"/>
+  <line x1="481.5" y1="286" x2="488.5" y2="286" stroke="#5C4A3E" stroke-width="1.0"/>
+  <rect x="474" y="177" width="23" height="13" rx="2" fill="#FFFDF8"/>
+  <text x="485.5" y="186" font-family="{FONT_MONO}" font-weight="bold" font-size="6.4" text-anchor="middle" fill="#5C4A3E">85mm</text>
+
+  <!-- Bottom Compatibility Summary Strip -->
+  <rect x="12" y="331" width="476" height="18" rx="4" fill="#F0FDF4" stroke="#15803D" stroke-width="1.1"/>
+  <text x="250" y="342.8" font-family="{FONT_SANS}" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#14532D">{esc(foot_b0)}</text>
+</svg>
+"""
+        save_svg(f"vec_elec_boards_{lang}.svg", svg0)
 
         # =====================================================================
         # 1. Section 1: Breadboard X-Ray Internal Hidden Metal Clips
@@ -246,9 +508,9 @@ def generate_electronics_svgs() -> None:
         # 3. Section 3: Simplified Kid-Friendly Raspberry Pi 40-Pin Safe Header
         # =====================================================================
         t3 = (
-            "Raspberry Pi Zero / Zero 2 Safe 40-Pin Header Map (GpioActor Allowlist)"
+            "Raspberry Pi Zero / Zero 2 / Pi 3 Safe 40-Pin Header Map (GpioActor)"
             if en
-            else "Harta Sigură cu 40 de Pini a Plăcuței Raspberry Pi Zero / Zero 2 (GpioActor)"
+            else "Harta Sigură cu 40 de Pini: Raspberry Pi Zero / Zero 2 / Pi 3 (GpioActor)"
         )
         # First 20 pins (Pins 1..20) + key lower pins (32=GPIO12 PWM0, 39=GND) shown in two clean columns:
         # Actually all 40 pins in 20 clean compact rows fit cleanly in 500x340!
@@ -1133,4 +1395,4 @@ def generate_electronics_svgs() -> None:
 
 if __name__ == "__main__":
     generate_electronics_svgs()
-    print("[electronics-svgs] Generated 28 validated bilingual vector SVG diagrams (EN & RO).")
+    print("[electronics-svgs] Generated 30 validated bilingual vector SVG diagrams (EN & RO).")

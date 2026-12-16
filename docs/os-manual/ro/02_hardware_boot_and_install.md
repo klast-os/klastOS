@@ -7,8 +7,32 @@ KlastOS separă codul de inițializare al procesorului (`crates/arch-*`), driver
 | Platformă / Placă | SoC și Nucleu CPU | Tripletă Target Rust | Imagine Kernel și Adresă | Bază MMIO | Stare |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Raspberry Pi Zero / Zero W / Pi 1** | Broadcom **BCM2835**, ARM1176JZF-S (`1 GHz`, ARMv6K + VFPv2) | `targets/armv6k-none-eabihf.json` | `kernel.img` @ `0x0000_8000` | `0x2000_0000` | **Suport Tier 1** (Hardware și QEMU `-M raspi0`) |
-| **Raspberry Pi Zero 2 W / Pi 3 B+** | Broadcom **BCM2837**, Quad Cortex-A53 (`64 biți` ARMv8-A + NEON) | `aarch64-unknown-none` | `kernel8.img` @ `0x0008_0000` | `0x3F00_0000` | **Suport Tier 1** (Hardware și QEMU `-M raspi3b`) |
+| **Raspberry Pi Zero 2 W / Pi 3 (B, B+, A+)** | Broadcom **BCM2837 / 2837B0**, Quad Cortex-A53 (`64 biți` ARMv8-A + NEON) | `aarch64-unknown-none` | `kernel8.img` @ `0x0008_0000` | `0x3F00_0000` | **Suport Tier 1** (Hardware și QEMU `-M raspi3b`) |
 | **Milk-V Duo S / QEMU `virt` (RISC-V)** | Sophgo **SG2000** (C906 `64 biți` RV64GC) / Generic Virt | `riscv64gc-unknown-none-elf` (`-C code-model=medany`) | `Image` @ `0x8020_0000` | DTB Placă | **Țintă de Portabilitate** (`.cargo/config.toml` și HAL pregătite) |
+
+### Comparație Hardware: Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 (Model B, B+ și A+)
+
+Deoarece pachetul `klastos-bsp-rpi3` (`kernel8.img`) accesează direct baza perifericelor `BCM2837` / `BCM2837B0` (`0x3F00_0000`) prin VideoCore IV Mailbox, PL011/MiniUART, Arasan EMMC și registrele GPIO, exact același fișier binar `kernel8.img` pornește fără nicio modificare pe **Raspberry Pi Zero 2 W** (`1,0 GHz`, `512 MB` RAM), **Raspberry Pi 3 Model B** (`1,2 GHz`, `1 GB` RAM), **Raspberry Pi 3 Model B+** (`1,4 GHz`, `1 GB` RAM) și **Raspberry Pi 3 Model A+** (`1,4 GHz`, `512 MB` RAM):
+
+![Comparație la Scară Reală: Raspberry Pi Zero / Zero 2 W vs. Raspberry Pi 3 Model B / B+](../../assets/manual/vec_elec_boards_ro.svg)
+*Figura 2.0 — Comparație fizică la scară exactă `1:1` între **Raspberry Pi Zero / Zero 2 W** (`65 × 30 mm`) și **Raspberry Pi 3 Model B / B+** (`85 × 56 mm`; Modelul A+ elimină secțiunea Ethernet/4×USB la `65 × 56 mm`), orientate vertical cu slotul `microSD` în partea de sus pentru alinierea directă a Pinului 1 (`3.3V`, pad pătrat stânga-sus) cu diagramele GPIO.*
+
+#### Compatibilitate 100% pe Conectorul GPIO cu 40 de Pini și Atenționarea PoE pe Pi 3 B+
+
+Pe toate plăcile **Raspberry Pi Zero / Zero W**, **Raspberry Pi Zero 2 W** și **Raspberry Pi 3 (Model B, B+ și A+)**:
+- **Conector GPIO cu 40 de Pini 100% Identic:** Aranjarea fizică și electrică a conectorului `2 × 20` (pas `2,54 mm`) este identică pe fiecare model. Toate șinele de alimentare (`3.3V` pe `Pinii 1, 17`; `5V` pe `Pinii 2, 4`; `GND` pe `Pinii 6, 9, 14, 20, 25, 30, 34, 39`) și toate canalele BCM permise de `GpioActor` (`17, 27, 22, 23, 24, 25, 18, 12, 4, 2, 3`, alături de `5, 6, 13, 16, 19, 20, 21, 26`) se găsesc exact în aceeași poziție fizică. Prin urmare, **toate cele 11 scheme electronice și toate programele `.ks` din manualul KlastScript funcționează fără modificarea niciunui fir sau rând de cod**.
+
+> **Atenționare Hardware — Conectorul de 4 Pini PoE pe Raspberry Pi 3 Model B+:** Imediat lângă `Pinii 37–40` ai conectorului principal GPIO, modelul **Pi 3 Model B+** include un mic conector separat **`2 × 2` (4 pini) PoE** legat direct la transformatorul portului `RJ45` Ethernet pentru un modul oficial PoE HAT. **Nu conectați fire jumper sau senzori pe acești 4 pini PoE**; orientați întotdeauna cablajul pornind de la **Pinul 1 (`3.3V`, pad pătrat spre capătul `microSD`)** al conectorului principal cu 40 de pini.
+
+| Specificație | Pi Zero / Zero W | Pi Zero 2 W | Pi 3 Model B / B+ *(și A+)* |
+| :--- | :--- | :--- | :--- |
+| **Dimensiuni** | `65 × 30 mm` | `65 × 30 mm` | `85 × 56 mm` (`3B` / `3B+`); `65 × 56 mm` (`3A+`) |
+| **Porturi Video, USB & LAN** | `mini-HDMI` + `1 × micro-USB OTG` + `micro-USB PWR` | `mini-HDMI` + `1 × micro-USB OTG` + `micro-USB PWR` | `HDMI` normal + `4 × USB-A` + `RJ45` (`3B` `100M` / `3B+` `GbE-USB2`); `1 × USB-A`, fără `RJ45` (`3A+`) |
+| **Conector 40 Pini din Fabrică** | Prelipit pe variantele **`WH`** (nepopulat pe modelele de bază) | Prelipit pe **`Zero 2 WH`** (nepopulat pe modelul de bază) | **Mereu lipit din fabrică** pe `3B`, `3B+`, `3A+` *(4 pini PoE separați pe `3B+` — nu conectați fire!)* |
+| **Imagine Kernel și SoC** | **`kernel.img`** (`BCM2835` `32 biți` ARMv6K @ `0x8000`) | **`kernel8.img`** (`BCM2837` `64 biți` AArch64 @ `0x80000`) | **`kernel8.img`** (`BCM2837` `1,2 GHz` pe `3B`; `BCM2837B0` `1,4 GHz` pe `3B+`/`3A+` @ `0x80000`) |
+| **USB Host vs. USB Gadget** | `DWC2` OTG direct: **USB Host** (tastatură OTG) & **USB Gadget** (`CDC-ECM`) | `DWC2` OTG direct: **USB Host** (tastatură OTG) & **USB Gadget** (`CDC-ECM`) | **Doar USB Host** pe `3B`/`3B+` prin hub-ul intern `LAN9514`/`LAN7515` (tastatură `USB-A` directă; `3A+` păstrează OTG) |
+| **Cip și Firmware Wi-Fi** | `CYW43438` / `43430` (`2,4 GHz`, `brcmfmac43430-sdio`) | `CYW43436` (`2,4 GHz`, `brcmfmac43436-sdio`) | `CYW43438` (`brcmfmac43430-sdio`) pe `3B`; **`CYW43455`** (`2,4/5 GHz` 802.11ac, `brcmfmac43455-sdio`) pe `3B+` și `3A+` |
+| **Alimentare Recomandată** | Sursă `5V / 1,2A+` sau Power Bank `≥2.000 mAh` | Sursă `5V / 2,0A` sau Power Bank `≥2.000 mAh` (`2A`) | **Alimentator stabilizat `5V / 2,5A`** (rezervă mare de curent pe `5V` pentru servo; Power Bank `≥5.000 mAh` `2A+` portabil) |
 
 ### Unificarea BCM2835 și BCM2837 prin generice `const BASE: usize`
 
@@ -101,7 +125,7 @@ make fetch-firmware
 
 Comanda `make build` generează trei fișiere în rădăcina proiectului:
 - `kernel.img` (~917 KiB) — binarul ARMv6K 32-biți hard-float pentru **Raspberry Pi Zero / Zero W**.
-- `kernel8.img` (~848 KiB) — binarul AArch64 64-biți pentru **Raspberry Pi Zero 2 W / Pi 3 B+**.
+- `kernel8.img` (~848 KiB) — binarul AArch64 64-biți pentru **Raspberry Pi Zero 2 W / Pi 3 (Model B, B+ și A+)**.
 - `sd.img` (64 MiB) — imaginea MBR + FAT32 pre-populată cu `/welcome.txt`, `/bookmarks.md`, `/examples/en/*.ks` (exemple în engleză), `/examples/ro/*.ks` (exemple în română), `/manual/*`, `/os-manual/*` și `/firmware/*` (fără `/.welcomed`, astfel încât ghidul grafic de bun-venit apare automat la prima pornire).
 
 ### Instalarea pas cu pas pe un card microSD fizic
@@ -109,7 +133,7 @@ Comanda `make build` generează trei fișiere în rădăcina proiectului:
 1. Formatați un card microSD (2 GB–32 GB) cu tabelă de partiții **MBR și sistem de fișiere FAT32** (`MS-DOS (FAT32)` în Disk Utility pe macOS sau `mkfs.vfat -F 32` pe Linux).
 2. Copiați în rădăcina cardului fișierele oficiale de boot ale GPU-ului Raspberry Pi:
    - `bootcode.bin`, `start.elf` și `fixup.dat` (din depozitul oficial `raspberrypi/firmware`, directorul `boot/`).
-3. Copiați `kernel.img` (pentru Pi Zero / Zero W) **și/sau** `kernel8.img` (pentru Pi Zero 2 W / Pi 3 B+) în rădăcina cardului, alături de directoarele `/examples/`, `/manual/`, `/os-manual/`, `/bookmarks.md` și `/firmware/` (`brcmfmac43430-sdio.{bin,txt}` și `brcmfmac43436-sdio.{bin,txt}`).
+3. Copiați `kernel.img` (pentru Pi Zero / Zero W) **și/sau** `kernel8.img` (pentru Pi Zero 2 W / Pi 3 B, B+, A+) în rădăcina cardului, alături de directoarele `/examples/`, `/manual/`, `/os-manual/`, `/bookmarks.md` și `/firmware/` (`brcmfmac43430-sdio.{bin,txt}` pentru Pi Zero W și Pi 3 B; `brcmfmac43436-sdio.{bin,txt}` pentru Pi Zero 2 W; `brcmfmac43455-sdio.{bin,txt}` pentru Pi 3 B+ și Pi 3 A+).
 4. Creați fișierul **`config.txt`** în rădăcina cardului microSD:
    ```ini
    # config.txt pentru KlastOS Bare-Metal pe Raspberry Pi
@@ -122,7 +146,7 @@ Comanda `make build` generează trei fișiere în rădăcina proiectului:
    framebuffer_height=768
    framebuffer_depth=32
    # Selectat automat de start.elf, sau fixat explicit:
-   # arm_64bit=1         # Încarcă kernel8.img pe Pi Zero 2 W / Pi 3B+
+   # arm_64bit=1         # Încarcă kernel8.img pe Pi Zero 2 W / Pi 3 (B, B+, A+)
    ```
 5. *(Fișiere opționale de configurare pentru serviciile Wi-Fi și E-mail din Milestone 7)*: Puteți adăuga în rădăcină `/wifi.conf` și `/mail.conf` (schemele complete sunt documentate în Capitolul 5 și în Anexă).
 
@@ -146,7 +170,7 @@ make run-net-rpi-zero2
 ### Puntea serială SLIP și modul USB Ethernet Gadget (`CDC-ECM`)
 
 - **Transportul SLIP activ (`v0.1.0` integrat):** `NetActor` utilizează `SlipNetDevice` peste `MiniUart` (`UART1`) la `115.200 8N1` (`MAC 02:4b:4c:53:54:01`, IPv4 `10.0.2.15/24`, gateway `10.0.2.2`, DNS `10.0.2.3`). Împreună cu puntea gazdă `python3 tools/slip_gateway.py`, KlastOS efectuează rezoluții DNS reale, sincronizare de ceas SNTPv4, ping ICMP, cereri HTTP/1.1 și conexiuni criptate **TLS 1.3** (`klast https://en.wikipedia.org/wiki/Microkernel`). Chiar și fără cablu conectat, `SlipNetDevice` include un portal virtual intern care răspunde pentru domeniul `klastos.host` pe HTTP și TLS 1.3!
-- **USB Ethernet Gadget (`CDC-ECM` peste controlerul Synopsys DWC2 OTG):** Deoarece `NetActor<D: NetDevice, R, C>` este complet generic peste trăsătura `klastos_hal::NetDevice`, conectarea portului micro-USB de date al plăcii Raspberry Pi Zero la un laptop macOS sau Linux (printr-un driver `NetDevice` `CDC-ECM`) expune o placă de rețea Ethernet virtuală standard (`usb0` pe Linux, `enX` pe macOS). Activând partajarea conexiunii (*Internet Sharing* pe macOS sau `ipv4.method shared` în NetworkManager pe Linux), KlastOS obține automat adresă IPv4 și ora exactă prin DHCPv4 și SNTPv4.
+- **USB Ethernet Gadget (`CDC-ECM` peste controlerul Synopsys DWC2 OTG):** Deoarece `NetActor<D: NetDevice, R, C>` este complet generic peste trăsătura `klastos_hal::NetDevice`, conectarea portului USB OTG de date al unei plăci **Raspberry Pi Zero / Zero 2 W** (sau **Pi 3 Model A+**) la un laptop macOS sau Linux (printr-un driver `NetDevice` `CDC-ECM`) expune o placă de rețea Ethernet virtuală standard (`usb0` pe Linux, `enX` pe macOS). Activând partajarea conexiunii (*Internet Sharing* pe macOS sau `ipv4.method shared` în NetworkManager pe Linux), KlastOS obține automat adresă IPv4 și ora exactă prin DHCPv4 și SNTPv4. *(Notă: Pe **Raspberry Pi 3 Model B și B+**, magistrala internă DWC2 USB este rutată prin hub-ul `LAN9514` / `LAN7515` cu 4 porturi USB Host și punte Ethernet, astfel încât modul USB Gadget nu este disponibil pe porturile `USB-A` — folosiți conectarea directă a tastaturii pe `USB-A` împreună cu puntea `SLIP` pe `UART1`.)*
 
 ---
 

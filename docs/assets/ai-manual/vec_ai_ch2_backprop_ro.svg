@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 540 300" width="540" height="300">
+  <rect x="1" y="1" width="538" height="298" rx="7" fill="#FFFFFF" stroke="#132B4C" stroke-width="1.4"/>
+  <text x="270" y="21" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="10.2" text-anchor="middle" fill="#0F223D">Un Pas de Antrenare în Rețeaua XOR — Propagare Înainte, Apoi Vina Curge Înapoi</text>
+
+  <!-- Forward arrow -->
+  <text x="30" y="42" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.8" fill="#1B4D7E">1. PROPAGARE ÎNAINTE: calculăm predicția</text>
+  <line x1="30" y1="49" x2="504" y2="49" stroke="#1B4D7E" stroke-width="1.5"/>
+  <polygon points="510,49 502,45 502,53" fill="#1B4D7E"/>
+
+  <!-- Edges input -> hidden -->
+  <line x1="81" y1="98" x2="178" y2="98" stroke="#64748B" stroke-width="1.3"/>
+  <line x1="81" y1="98" x2="178" y2="182" stroke="#64748B" stroke-width="1.3"/>
+  <line x1="81" y1="182" x2="178" y2="98" stroke="#CBD5E1" stroke-width="1.1" stroke-dasharray="3,2"/>
+  <line x1="81" y1="182" x2="178" y2="182" stroke="#CBD5E1" stroke-width="1.1" stroke-dasharray="3,2"/>
+  <!-- Edges hidden -> output -> target -->
+  <line x1="282" y1="98" x2="340" y2="140" stroke="#1B6B7A" stroke-width="1.6"/>
+  <line x1="282" y1="182" x2="340" y2="140" stroke="#1B6B7A" stroke-width="1.6"/>
+  <line x1="450" y1="140" x2="466" y2="140" stroke="#D97724" stroke-width="1.6"/>
+
+  <rect x="102.0" y="84.0" width="56" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="130.0" y="92.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wh[0][0]=0.71</text>
+  <rect x="78.0" y="114.0" width="60" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="108.0" y="122.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wh[1][0]=-0.64</text>
+  <rect x="78.0" y="154.0" width="60" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="108.0" y="162.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wh[0][1]=-0.83</text>
+  <rect x="102.0" y="186.0" width="56" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="130.0" y="194.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wh[1][1]=0.79</text>
+  <rect x="287.0" y="104.0" width="48" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="311.0" y="112.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wo[0]=1.15</text>
+  <rect x="287.0" y="164.0" width="48" height="12" rx="6" fill="#FFFFFF" stroke="#94A3B8" stroke-width="0.7"/><text x="311.0" y="172.4" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.5" text-anchor="middle" fill="#1E293B">wo[1]=1.08</text>
+
+  <!-- Inputs -->
+  <rect x="19" y="80" width="62" height="36" rx="5" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.3"/>
+  <text x="50" y="102" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.8" text-anchor="middle" fill="#0F223D">x[0] = 1</text>
+  <rect x="19" y="164" width="62" height="36" rx="5" fill="#EEF4FB" stroke="#1B4D7E" stroke-width="1.3"/>
+  <text x="50" y="186" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.8" text-anchor="middle" fill="#0F223D">x[1] = 0</text>
+
+  <!-- Hidden neurons -->
+  <rect x="178" y="76" width="104" height="44" rx="6" fill="#ECF6F8" stroke="#1B6B7A" stroke-width="1.4"/>
+  <text x="230" y="91" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.6" text-anchor="middle" fill="#0D434F">h[0] (bh[0]=-0.25)</text>
+  <text x="230" y="104" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.0" text-anchor="middle" fill="#1B4D7E">z_h[0] = 0.460</text>
+  <text x="230" y="115" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#1B4D7E">h[0] = σ(z) = 0.613</text>
+  <rect x="178" y="160" width="104" height="44" rx="6" fill="#ECF6F8" stroke="#1B6B7A" stroke-width="1.4"/>
+  <text x="230" y="175" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.6" text-anchor="middle" fill="#0D434F">h[1] (bh[1]=-0.18)</text>
+  <text x="230" y="188" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.0" text-anchor="middle" fill="#1B4D7E">z_h[1] = -0.820</text>
+  <text x="230" y="199" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#1B4D7E">h[1] = σ(z) = 0.306</text>
+
+  <!-- Output neuron -->
+  <rect x="340" y="116" width="110" height="48" rx="6" fill="#FFF3DC" stroke="#D97724" stroke-width="1.6"/>
+  <text x="395" y="131" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.6" text-anchor="middle" fill="#7C2D12">y (bo = -0.45)</text>
+  <text x="395" y="144" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.0" text-anchor="middle" fill="#1B4D7E">z_o = 0.585</text>
+  <text x="395" y="156" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#1B4D7E">y = σ(z_o) = 0.642</text>
+
+  <!-- Target & loss -->
+  <rect x="466" y="118" width="62" height="44" rx="5" fill="#F1F5F9" stroke="#475569" stroke-width="1.2"/>
+  <text x="497" y="133" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.0" text-anchor="middle" fill="#334155">țintă</text>
+  <text x="497" y="145" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="7.0" text-anchor="middle" fill="#0F223D">t = 1</text>
+  <text x="497" y="157" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.8" text-anchor="middle" fill="#B91C1C">loss=0.128</text>
+
+  <!-- Backward blame annotations -->
+  <text x="230" y="70" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#B45309">dh[0] = -0.045</text>
+  <text x="230" y="216" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#B45309">dh[1] = -0.038</text>
+  <text x="395" y="178" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="7.2" text-anchor="middle" fill="#B45309">dy = -0.164</text>
+
+  <!-- Backward arrow -->
+  <line x1="510" y1="230" x2="36" y2="230" stroke="#B45309" stroke-width="1.5"/>
+  <polygon points="30,230 38,226 38,234" fill="#B45309"/>
+  <text x="510" y="243" font-family="Helvetica Neue, Inter, Liberation Sans, DejaVu Sans, Arial, sans-serif" font-weight="bold" font-size="7.8" text-anchor="end" fill="#B45309">2. RETROPROPAGARE: fiecare pondere primește partea ei de vină</text>
+
+  <!-- Bottom banner -->
+  <rect x="14" y="252" width="512" height="38" rx="4" fill="#0F223D"/>
+  <text x="270" y="266" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-size="6.7" text-anchor="middle" fill="#FDE68A">dy = 2(y - t)·y(1 - y) = -0.164  |  dh[i] = dy·wo[i]·h[i](1 - h[i])  |  grad wo[0] = dy·h[0] = -0.101</text>
+  <text x="270" y="282" font-family="DejaVu Sans Mono, Menlo, Liberation Mono, monospace" font-weight="bold" font-size="6.7" text-anchor="middle" fill="#FFFFFF">3. ACTUALIZARE (lr = 0.8): wo[0] = 1.15 - 0.8 × (-0.101) = 1.231  |  y: 0.642 → 0.693  |  loss: 0.128 → 0.094</text>
+</svg>
