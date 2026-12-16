@@ -29,7 +29,7 @@ use klastos_hal::{
 };
 use klastos_kernel::{Scheduler, init_heap};
 use klastos_services::{
-    CompositorActor, Cyw43FirmwareProfile, GpioActor, NetActor, ShellActor, SlipNetDevice,
+    AiActor, CompositorActor, Cyw43FirmwareProfile, GpioActor, NetActor, ShellActor, SlipNetDevice,
     StorageActor, TelemetryActor, WifiBootstrapActor, present_boot_splash_step,
 };
 
@@ -248,13 +248,14 @@ pub extern "C" fn kmain(_dtb_ptr: usize, _x1: usize, _x2: usize, _x3: usize) -> 
     );
 
     let gpio_id = scheduler.spawn_with(|| Box::new(GpioActor::new(BoardGpio::new(), true)));
+    let ai_id = scheduler.spawn_with(|| Box::new(AiActor::new()));
     present_boot_splash_step(
         &mut fb,
         fb_online,
         ARCH_BADGE,
         5,
         5,
-        "GpioActor, CompositorActor & KlastWM Desktop ready",
+        "GpioActor, AiActor, CompositorActor & KlastWM ready",
     );
     let compositor_id =
         scheduler.spawn_with(|| Box::new(CompositorActor::new(fb, fb_online, ARCH_BADGE)));
@@ -265,6 +266,7 @@ pub extern "C" fn kmain(_dtb_ptr: usize, _x1: usize, _x2: usize, _x3: usize) -> 
     scheduler.subscribe_ticks(net_id);
     scheduler.subscribe_ticks(storage_id);
     scheduler.subscribe_ticks(gpio_id);
+    scheduler.subscribe_ticks(ai_id);
     scheduler.subscribe_ticks(shell_id);
 
     let _ = shell_id;

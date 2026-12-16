@@ -1,0 +1,14 @@
+{
+	"folders": [
+		{
+			"path": "."
+		},
+		{
+			"path": "../klast"
+		},
+		{
+			"path": "../klastwm"
+		}
+	],
+	"settings": {}
+}

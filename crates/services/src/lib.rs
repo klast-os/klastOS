@@ -29,6 +29,7 @@
 
 extern crate alloc;
 
+pub mod ai;
 pub mod arcade;
 pub mod browser;
 pub mod compositor;
@@ -44,6 +45,11 @@ pub mod slip;
 pub mod storage;
 pub mod telemetry;
 
+pub use ai::{
+    AI_ACTOR_NAME, AiActor, AiHardwareCaps, BIGRAM_CHARS_PER_SLICE, CODE_MODEL_PATH,
+    DEFAULT_BENCH_STEPS, DEFAULT_MODEL_PATH, STORY_MODEL_PATH, TRANSFORMER_PREFILL_PER_SLICE,
+    format_klastai_info_report,
+};
 pub use arcade::{ArcadeActor, ArcadeGameKind, ArcadeRng, HIGHSCORES_PATH, HighScoreTable};
 pub use browser::{
     BROWSER_ACTOR_NAME, DEFAULT_START_TARGET, DomNode, KlastBrowserActor, ParsedDocument,

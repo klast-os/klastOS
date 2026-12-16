@@ -21,9 +21,10 @@ use alloc::vec::Vec;
 
 use klastos_gfx::{FONT_HEIGHT, FONT_WIDTH, Rect};
 use klastos_kernel::{
-    Actor, Context, DrawList, Message, StorageCmd, StorageEvent, WindowId, WmAction,
+    Actor, AiCmd, AiEvent, Context, DrawList, Message, StorageCmd, StorageEvent, WindowId, WmAction,
 };
 
+use crate::ai::{AI_ACTOR_NAME, CODE_MODEL_PATH};
 use crate::compositor::COMPOSITOR_ACTOR_NAME;
 use crate::storage::STORAGE_ACTOR_NAME;
 
@@ -136,6 +137,7 @@ pub struct KlastEditActor {
     csi_state: CsiState,
     csi_digits: u32,
     pending_io: PendingIo,
+    ai_completing: bool,
     window_id: Option<WindowId>,
     win_w: u32,
     win_h: u32,
@@ -167,6 +169,7 @@ impl KlastEditActor {
             csi_state: CsiState::None,
             csi_digits: 0,
             pending_io: PendingIo::InitialLoad,
+            ai_completing: false,
             window_id: None,
             win_w: 0,
             win_h: 0,
@@ -373,6 +376,7 @@ impl KlastEditActor {
                     "trim" | "|trim" => "trim",
                     "upper" | "|upper" => "upper",
                     "lower" | "|lower" => "lower",
+                    "ai" | "|ai" => "ai",
                     _ => "wc",
                 };
                 let cmd_owned = String::from(arg);
@@ -437,6 +441,7 @@ impl KlastEditActor {
             "save" => self.request_save_file(None, false, ctx),
             "reload" => self.request_read_file(true, ctx),
             "close" => self.execute_tag_action(TagAction::Close, false, ctx),
+            "ai" | "complete" => self.trigger_ai_completion(ctx),
             "wm toggle" | "toggle" => {
                 if let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME) {
                     let _ = ctx.send(
@@ -513,6 +518,9 @@ impl KlastEditActor {
             "exec" | "Exec" => {
                 self.run_exec_verb(rest, ctx);
             }
+            "ai" | "complete" => {
+                self.trigger_ai_completion(ctx);
+            }
             other => {
                 self.status_msg = format!(
                     "Unknown command ':{other}' (use :w, :q, :wq, :q!, :reload, :exec <verb>)"
@@ -522,8 +530,11 @@ impl KlastEditActor {
         }
     }
 
-    fn commit_pending_esc(&mut self) {
+    fn commit_pending_esc(&mut self, ctx: &mut Context<'_>) {
         if self.pending_esc_us.take().is_some() {
+            if self.ai_completing {
+                self.cancel_ai_completion(ctx);
+            }
             match self.mode {
                 EditorMode::Insert => {
                     self.mode = EditorMode::Normal;
@@ -599,7 +610,7 @@ impl KlastEditActor {
                 return;
             }
             // Any non-CSI byte immediately finalizes the pending `Esc` transition first!
-            self.commit_pending_esc();
+            self.commit_pending_esc(ctx);
         }
 
         if self.csi_state == CsiState::InBracket {
@@ -662,9 +673,19 @@ impl KlastEditActor {
         }
         self.last_was_cr = byte == b'\r';
 
-        // Direct Acme Tag Bar control chords available in Normal/TagBar modes:
+        // Direct Acme Tag Bar & AI inline-completion control chords:
+        //   Ctrl+Space (0x00) = Inline KlastScript Helper AI completion at cursor
+        //   Ctrl+C (0x03)     = Cancel active AI completion stream
         //   Ctrl+S (0x13) = Save, Ctrl+R (0x12) = Reload, Ctrl+E (0x05) = Exec, Ctrl+Q (0x11) = Close
         match byte {
+            0x00 if self.mode == EditorMode::Normal || self.mode == EditorMode::Insert => {
+                self.trigger_ai_completion(ctx);
+                return;
+            }
+            0x03 if self.ai_completing => {
+                self.cancel_ai_completion(ctx);
+                return;
+            }
             0x13 => {
                 self.execute_tag_action(TagAction::Save, false, ctx);
                 return;
@@ -706,6 +727,129 @@ impl KlastEditActor {
         self.clamp_cursor();
         self.ensure_cursor_visible();
         self.mark_dirty(ctx);
+    }
+
+    /// Builds up to ~160 bytes of preceding editor context ending at `(cursor_row, cursor_col)`
+    /// and dispatches a cooperative `Ctrl+Space` inline suggestion request to `AiActor`.
+    fn trigger_ai_completion(&mut self, ctx: &mut Context<'_>) {
+        let Some(ai_id) = ctx.lookup_actor(AI_ACTOR_NAME) else {
+            self.status_msg = format!("error: '{AI_ACTOR_NAME}' actor not available");
+            self.gui_dirty = true;
+            return;
+        };
+
+        // Ensure cursor sits right at the insertion point when triggered from Normal mode.
+        if self.mode == EditorMode::Normal {
+            let line_len = self.current_line_len();
+            if self.cursor_col < line_len {
+                self.cursor_col = line_len;
+            }
+            self.mode = EditorMode::Insert;
+        }
+
+        let start_row = self.cursor_row.saturating_sub(7);
+        let mut ctx_buf = String::with_capacity(192);
+        for r in start_row..self.cursor_row {
+            if let Some(line) = self.lines.get(r) {
+                ctx_buf.push_str(line);
+                ctx_buf.push('\n');
+            }
+        }
+        if let Some(cur_line) = self.lines.get(self.cursor_row) {
+            let b_end = Self::char_to_byte_idx(cur_line, self.cursor_col);
+            ctx_buf.push_str(&cur_line[..b_end]);
+        }
+
+        if ctx_buf.len() > 160 {
+            let target = ctx_buf.len() - 160;
+            let cut = ctx_buf
+                .char_indices()
+                .map(|(i, _)| i)
+                .find(|&i| i >= target)
+                .unwrap_or(0);
+            ctx_buf.drain(0..cut);
+        }
+
+        let prompt = if ctx_buf.trim().is_empty() {
+            // Seed empty buffer with `"func "` and insert it so the user gets a full function!
+            self.insert_text_at_cursor("func ", ctx);
+            String::from("func ")
+        } else {
+            ctx_buf
+        };
+
+        match ctx.send(
+            ai_id,
+            Message::AiRequest {
+                reply_to: ctx.self_id(),
+                cmd: AiCmd::TransformerGenerate {
+                    model_path: String::from(CODE_MODEL_PATH),
+                    prompt,
+                    max_tokens: 44,
+                    temp_centi: 0,
+                    seed: Some(2026_0401),
+                    echo_prompt: false,
+                    stop_at_block_end: true,
+                },
+            },
+        ) {
+            Ok(()) => {
+                self.ai_completing = true;
+                self.status_msg = String::from(
+                    "AI suggesting via klastscript_helper.klastai... (Esc/Ctrl+C stops)",
+                );
+                self.gui_dirty = true;
+            }
+            Err(err) => {
+                self.status_msg = format!("error: AI completion failed: {err}");
+                self.gui_dirty = true;
+            }
+        }
+    }
+
+    fn cancel_ai_completion(&mut self, ctx: &mut Context<'_>) {
+        self.ai_completing = false;
+        if let Some(ai_id) = ctx.lookup_actor(AI_ACTOR_NAME) {
+            let _ = ctx.send(
+                ai_id,
+                Message::AiRequest {
+                    reply_to: ctx.self_id(),
+                    cmd: AiCmd::Cancel,
+                },
+            );
+        }
+        self.status_msg = String::from("[AI suggestion stopped]");
+        self.gui_dirty = true;
+    }
+
+    fn insert_text_at_cursor(&mut self, text: &str, ctx: &mut Context<'_>) {
+        let mut changed = false;
+        for ch in text.chars() {
+            match ch {
+                '\r' => {}
+                '\n' => {
+                    let b_idx =
+                        Self::char_to_byte_idx(&self.lines[self.cursor_row], self.cursor_col);
+                    let tail = self.lines[self.cursor_row].split_off(b_idx);
+                    self.lines.insert(self.cursor_row + 1, tail);
+                    self.cursor_row += 1;
+                    self.cursor_col = 0;
+                    changed = true;
+                }
+                c if c >= ' ' => {
+                    let line = &mut self.lines[self.cursor_row];
+                    let b_idx = Self::char_to_byte_idx(line, self.cursor_col);
+                    line.insert(b_idx, c);
+                    self.cursor_col += 1;
+                    changed = true;
+                }
+                _ => {}
+            }
+        }
+        if changed {
+            self.ensure_cursor_visible();
+            self.mark_dirty(ctx);
+        }
     }
 
     fn handle_normal_byte(&mut self, byte: u8, ctx: &mut Context<'_>) {
@@ -1167,7 +1311,7 @@ impl Actor for KlastEditActor {
                 if let Some(esc_us) = self.pending_esc_us
                     && ctx.now_micros().wrapping_sub(esc_us) >= ESC_DISAMBIG_US
                 {
-                    self.commit_pending_esc();
+                    self.commit_pending_esc(ctx);
                 }
             }
 
@@ -1240,7 +1384,7 @@ impl Actor for KlastEditActor {
                             "Loaded"
                         };
                         self.status_msg = format!(
-                            "{verb} '{}' ({}L, {}B) | Tab: Acme Tag | i: Insert | :wq: Save&Quit",
+                            "{verb} '{}' ({}L, {}B) | i: Insert | Ctrl+Space: AI | Tab: Tag | :wq",
                             self.path,
                             line_cnt,
                             data.len()
@@ -1273,7 +1417,7 @@ impl Actor for KlastEditActor {
                             self.lines = vec![String::new()];
                             self.dirty = false;
                             self.status_msg = format!(
-                                "'{}' [New File] | i: Insert | Tab: Acme Tag | :wq: Save&Quit",
+                                "'{}' [New File] | i: Insert | Ctrl+Space: AI | Tab: Tag | :wq",
                                 self.path
                             );
                             ctx.emit_console(format!(
@@ -1293,6 +1437,25 @@ impl Actor for KlastEditActor {
                     | StorageEvent::Flushed { .. } => {}
                 }
             }
+
+            Message::AiResponse(ev) => match ev {
+                AiEvent::StreamChunk { text } => {
+                    if self.ai_completing && !text.is_empty() {
+                        self.insert_text_at_cursor(&text, ctx);
+                    }
+                }
+                AiEvent::StreamFinished { summary } => {
+                    self.ai_completing = false;
+                    self.status_msg = format!("{summary} | Ctrl+Space: more | :wq: Save&Quit");
+                    self.gui_dirty = true;
+                }
+                AiEvent::Error { message } => {
+                    self.ai_completing = false;
+                    self.status_msg = format!("error: AI: {message}");
+                    self.gui_dirty = true;
+                }
+                AiEvent::ModelInfo { .. } => {}
+            },
 
             Message::SerialRx(byte) => {
                 self.handle_rx_byte(byte, ctx);

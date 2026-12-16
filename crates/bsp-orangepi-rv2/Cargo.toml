@@ -1,0 +1,21 @@
+[package]
+name = "klastos-bsp-orangepi-rv2"
+description = "KlastOS Board Support Package for Orange Pi RV2 (SpacemiT K1, octa-core X60 RV64GCV + 256-bit RVV 1.0) and QEMU riscv64 virt"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "klastos-orangepi-rv2"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+klast-ai.workspace = true
+klastos-arch-riscv64.workspace = true
+klastos-hal.workspace = true
+klastos-kernel.workspace = true
+klastos-services.workspace = true
+rand_core.workspace = true

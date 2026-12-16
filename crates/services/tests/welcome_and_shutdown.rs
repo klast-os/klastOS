@@ -12,17 +12,18 @@
 use std::cell::Cell;
 use std::sync::{Arc, Mutex};
 
+use klast_ai::build_demo_klastai_bytes;
 use klastos_hal::{
     BlockDevice, ClockSource, DEFAULT_BLOCK_SIZE, FramebufferDevice, FramebufferInfo, HalError,
     PixelFormat, UartDevice, WouldBlock,
 };
-use klastos_kernel::{ActorId, Scheduler};
+use klastos_kernel::{ActorId, Message, Scheduler, StorageCmd};
 use klastos_klastscript::parse_program;
 use klastos_services::{
-    ArcadeActor, ArcadeGameKind, COMPOSITOR_ACTOR_NAME, CompositorActor, EDITOR_ACTOR_NAME,
-    FIRST_BOOT_MARKER_PATH, KlastEditActor, SAFE_POWEROFF_MESSAGE, SCRIPT_ACTOR_NAME,
-    SECONDARY_SHELL_ACTOR_NAME, ScriptActor, ShellActor, StorageActor, TelemetryActor,
-    format_welcome_guide_card,
+    AiActor, ArcadeActor, ArcadeGameKind, COMPOSITOR_ACTOR_NAME, CompositorActor,
+    EDITOR_ACTOR_NAME, FIRST_BOOT_MARKER_PATH, KlastEditActor, SAFE_POWEROFF_MESSAGE,
+    SCRIPT_ACTOR_NAME, SECONDARY_SHELL_ACTOR_NAME, STORAGE_ACTOR_NAME, ScriptActor, ShellActor,
+    StorageActor, TelemetryActor, format_welcome_guide_card,
 };
 
 struct MockClock {
@@ -290,11 +291,13 @@ fn boot_desktop(
 
     let tel_id = sched.spawn(Box::new(TelemetryActor::new()));
     let storage_id = sched.spawn(Box::new(StorageActor::new(disk, true)));
+    let ai_id = sched.spawn(Box::new(AiActor::new()));
     let comp_id = sched.spawn(Box::new(CompositorActor::new(mock_fb, true, "TEST")));
     let shell_id = sched.spawn(Box::new(ShellActor::new("Test Board")));
 
     sched.subscribe_ticks(tel_id);
     sched.subscribe_ticks(storage_id);
+    sched.subscribe_ticks(ai_id);
     sched.subscribe_ticks(comp_id);
     sched.subscribe_ticks(shell_id);
 
@@ -735,5 +738,292 @@ fn klastfetch_long_lines_wrap_with_hanging_indent_outside_logo_column() {
     assert!(
         utf8_log.contains("AArch64)") && !utf8_log.contains("Cort\nex-A53"),
         "expected clean word-boundary continuation in klastfetch, got:\n{utf8_log}"
+    );
+}
+
+#[test]
+fn ai_actor_bigram_streaming_ctrl_c_and_klastai_model_info_work() {
+    let disk = SharedRamDisk::new_formatted_fat32();
+    let (mut sched, mut uart, clock, fb, comp_id, tel_id) = boot_desktop(disk, 800, 600);
+
+    // Dismiss First-Boot Welcome overlay with Enter.
+    uart.feed_str("\r");
+    for _ in 0..8 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // 1. Run `ai bigram --temp 0 --len 24 Mochi` and verify cooperative multi-slice streaming.
+    let fb_before = fb.present_count();
+    uart.tx_log.clear();
+    uart.feed_str("ai bigram --temp 0 --len 24 Mochi\r");
+    for _ in 0..20 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("[AiActor Cycle-1 Bigram"),
+        "missing Bigram header in:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        uart.tx_log
+            .contains("[AiActor: 24 chars streamed across 6 cooperative slices"),
+        "expected 24 chars across 6 slices in:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        fb.present_count() > fb_before,
+        "CompositorActor must continue presenting frames during AiActor slices"
+    );
+
+    // 2. Stage `/models/nano_mochi.klastai` on FAT32 and verify `ai info` + `hexdump`.
+    let storage_id = sched
+        .lookup_by_name(STORAGE_ACTOR_NAME)
+        .expect("storage actor registered");
+    let _ = sched.post(
+        storage_id,
+        Message::StorageRequest {
+            reply_to: tel_id,
+            cmd: StorageCmd::MakeDir {
+                path: String::from("/models"),
+            },
+        },
+    );
+    let _ = sched.post(
+        storage_id,
+        Message::StorageRequest {
+            reply_to: tel_id,
+            cmd: StorageCmd::WriteFile {
+                path: String::from("/models/nano_mochi.klastai"),
+                data: build_demo_klastai_bytes(),
+                append: false,
+            },
+        },
+    );
+    for _ in 0..10 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    uart.tx_log.clear();
+    uart.feed_str("ai info /models/nano_mochi.klastai\r");
+    for _ in 0..16 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log
+            .contains("KlastAI Binary Model Inspector (.klastai / magic: b\"KAI1\" v1):"),
+        "missing model inspector header in:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        uart.tx_log
+            .contains("vocab_size=96 | dim=64 | hidden_dim=128"),
+        "missing model dimensions in:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        uart.tx_log
+            .contains("88384 total (88064 INT8 weights + 320 FP32 RMSNorm)"),
+        "missing parameter count breakdown in:\n{}",
+        uart.tx_log
+    );
+
+    uart.tx_log.clear();
+    uart.feed_str("hexdump /models/nano_mochi.klastai 32\r");
+    for _ in 0..12 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log
+            .contains("0000: 4b 41 49 31 01 00 00 00 60 00 00 00 40 00 00 00  KAI1"),
+        "expected KAI1 32-byte header row 0 in hexdump:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        uart.tx_log
+            .contains("0010: 80 00 00 00 02 00 00 00 04 00 00 00 80 00 00 00"),
+        "expected KAI1 32-byte header row 1 in hexdump:\n{}",
+        uart.tx_log
+    );
+
+    // 3. Verify `Ctrl+C` (`0x03`) interrupts an active long `ai bigram` stream cleanly.
+    uart.tx_log.clear();
+    uart.feed_str("ai bigram --len 800 Mochi\r");
+    // Step just 3 pump cycles so it starts streaming, then send Ctrl+C!
+    for _ in 0..3 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    uart.feed_bytes(&[0x03]);
+    for _ in 0..8 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("[AiActor: interrupted after "),
+        "expected Ctrl+C interruption trailer in:\n{}",
+        uart.tx_log
+    );
+}
+
+#[test]
+fn cycle3_nano_transformer_story_code_and_klastedit_ctrl_space_work_end_to_end() {
+    let repo_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap();
+    let story_bytes = std::fs::read(repo_root.join("models/mochi_stories.klastai"))
+        .expect("models/mochi_stories.klastai must exist");
+    let code_bytes = std::fs::read(repo_root.join("models/klastscript_helper.klastai"))
+        .expect("models/klastscript_helper.klastai must exist");
+
+    // Verify 4-layer dim=128 architecture (< 512 KiB ReadFile cap).
+    assert!(story_bytes.len() < 512 * 1024);
+    assert!(code_bytes.len() < 512 * 1024);
+
+    let disk = SharedRamDisk::new_formatted_fat32();
+    let (mut sched, mut uart, clock, fb, comp_id, tel_id) = boot_desktop(disk, 800, 600);
+
+    // Dismiss First-Boot Welcome modal.
+    uart.feed_str("\r");
+    for _ in 0..8 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Stage both pre-trained Cycle-3 `.klastai` models onto FAT32 `/models/`.
+    let storage_id = sched
+        .lookup_by_name(STORAGE_ACTOR_NAME)
+        .expect("storage actor registered");
+    let _ = sched.post(
+        storage_id,
+        Message::StorageRequest {
+            reply_to: tel_id,
+            cmd: StorageCmd::MakeDir {
+                path: String::from("/models"),
+            },
+        },
+    );
+    let _ = sched.post(
+        storage_id,
+        Message::StorageRequest {
+            reply_to: tel_id,
+            cmd: StorageCmd::WriteFile {
+                path: String::from("/models/mochi_stories.klastai"),
+                data: story_bytes,
+                append: false,
+            },
+        },
+    );
+    let _ = sched.post(
+        storage_id,
+        Message::StorageRequest {
+            reply_to: tel_id,
+            cmd: StorageCmd::WriteFile {
+                path: String::from("/models/klastscript_helper.klastai"),
+                data: code_bytes,
+                append: false,
+            },
+        },
+    );
+    for _ in 0..16 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // 1. Test `ai story --temp 0 --len 16 "Mochi found a glowing"`
+    let fb_before = fb.present_count();
+    uart.tx_log.clear();
+    uart.feed_str("ai story --temp 0 --len 16 \"Mochi found a glowing\"\r");
+    for _ in 0..45 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("Mochi found a glowing lantern"),
+        "expected fluent story continuation from mochi_stories.klastai, got:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        uart.tx_log.contains("L=4 H=4 D=128 V=192"),
+        "expected 4-layer D=128 model banner in:\n{}",
+        uart.tx_log
+    );
+    assert!(
+        fb.present_count() > fb_before,
+        "KlastWM CompositorActor must stay smooth at 40 FPS during Nano-Transformer slices"
+    );
+
+    // 2. Test `ai code --temp 0 --len 28 "func blink"`
+    uart.tx_log.clear();
+    uart.feed_str("ai code --temp 0 --len 28 \"func blink\"\r");
+    for _ in 0..60 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("gpio_mode("),
+        "expected idiomatic KlastScript completion in:\n{}",
+        uart.tx_log
+    );
+
+    // 3. Test `KlastEdit` `Ctrl+Space` (`0x00`) inline code suggestion -> `:wq` -> `cat /ai_blink.ks`!
+    uart.tx_log.clear();
+    uart.feed_str("edit /ai_blink.ks\r");
+    for _ in 0..12 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Enter Insert mode (`i`), type `func blink`, press `Ctrl+Space` (`0x00`)!
+    uart.feed_str("ifunc blink");
+    uart.feed_bytes(&[0x00]);
+    for _ in 0..80 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    // Return to Normal mode (`Esc` + >40ms timeout) and save & quit (`:wq\r`).
+    uart.feed_bytes(&[0x1B]);
+    for _ in 0..4 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    uart.feed_str(":wq\r");
+    for _ in 0..16 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+
+    uart.tx_log.clear();
+    uart.feed_str("cat /ai_blink.ks\r");
+    for _ in 0..12 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("func blink") && uart.tx_log.contains("gpio_mode("),
+        "expected Ctrl+Space AI code suggestion saved in /ai_blink.ks, got:\n{}",
+        uart.tx_log
+    );
+
+    // 4. Test `ai bench --steps 6` cooperative benchmark report!
+    uart.tx_log.clear();
+    uart.feed_str("ai bench --steps 6\r");
+    for _ in 0..30 {
+        clock.advance_us(25_000);
+        sched.poll_io_and_step(&mut uart, &clock, comp_id, Some(tel_id));
+    }
+    assert!(
+        uart.tx_log.contains("KlastAI Bare-Metal Nano-Transformer Benchmark")
+            && uart.tx_log.contains("Scalar Rust (i8->i32 loop)")
+            && uart.tx_log.contains("385024 INT8 MACs/tok"),
+        "expected formatted ai bench table in:\n{}",
+        uart.tx_log
     );
 }

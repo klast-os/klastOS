@@ -38,8 +38,10 @@ rustflags = [
     "-C", "target-cpu=cortex-a7",
 ]
 
-# Future: 64-bit RISC-V (RV64GC)
+# Milestone 4 / Cycle 4: Orange Pi RV2 (SpacemiT K1 RV64GCV) & QEMU riscv64 virt
+# Note: LLVM's `code-model=medium` corresponds to the RISC-V `medany` psABI model.
 [target.riscv64gc-unknown-none-elf]
 rustflags = [
-    "-C", "code-model=medany",
+    "-C", "code-model=medium",
+    "-C", "link-arg=-Tcrates/bsp-orangepi-rv2/linker.ld",
 ]

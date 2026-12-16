@@ -13,6 +13,7 @@ klastos-hal.workspace = true
 klastos-gfx.workspace = true
 klastos-kernel.workspace = true
 klastos-klastscript.workspace = true
+klast-ai.workspace = true
 rand_core.workspace = true
 embedded-io.workspace = true
 embedded-tls.workspace = true

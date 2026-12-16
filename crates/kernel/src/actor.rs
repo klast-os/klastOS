@@ -803,6 +803,82 @@ pub enum ScriptDialogResponse {
     Selected(usize),
 }
 
+/// Typed inference or model-inspection request dispatched to `AiActor` (`"ai"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiCmd {
+    /// Streams character-level Bigram/Markov predictions cooperatively from `prompt`.
+    BigramGenerate {
+        /// Initial UTF-8 prompt string.
+        prompt: String,
+        /// Number of characters to generate (`1..=2048`).
+        max_chars: u16,
+        /// Sampling temperature in hundredths (`0` = greedy, `80` = `0.80`).
+        temp_centi: u16,
+        /// Optional explicit deterministic RNG seed (`None` mixes monotonic hardware ticks).
+        seed: Option<u64>,
+    },
+    /// Loads a `.klastai` (`KAI1`) binary model from FAT32 (`StorageActor`) and inspects its
+    /// header hyperparameters, byte offsets, parameter counts, and `INT8` memory footprint.
+    InspectModel {
+        /// Canonicalized FAT32 path (e.g. `"/models/nano_mochi.klastai"`).
+        path: String,
+    },
+    /// Loads (or reuses cached) quantized `.klastai` Nano-Transformer at `model_path` and streams
+    /// `max_tokens` tokens cooperatively (`Message::AiStep`) from `prompt`.
+    TransformerGenerate {
+        /// Canonicalized FAT32 `.klastai` path (e.g. `"/models/mochi_stories.klastai"`).
+        model_path: String,
+        /// Initial UTF-8 prompt context.
+        prompt: String,
+        /// Maximum subword/character tokens to generate (`1..=512`).
+        max_tokens: u16,
+        /// Sampling temperature in hundredths (`0` = greedy, `45` = `0.45`).
+        temp_centi: u16,
+        /// Optional explicit deterministic RNG seed (`None` mixes monotonic hardware ticks).
+        seed: Option<u64>,
+        /// `true` to emit an info banner and echo `prompt` (for interactive shell commands);
+        /// `false` to emit strictly newly generated continuation tokens (for `KlastEdit` `Ctrl+Space`).
+        echo_prompt: bool,
+        /// `true` to halt cleanly at a double-newline (`"\n\n"`) block boundary (ideal for code functions).
+        stop_at_block_end: bool,
+    },
+    /// Runs a deterministic inference benchmark (`Scalar Rust` vs. `RISC-V RVV 1.0` when available)
+    /// over `steps` full Nano-Transformer forward passes on `model_path`.
+    Benchmark {
+        /// Canonicalized FAT32 `.klastai` path (defaults to `"/models/mochi_stories.klastai"`).
+        model_path: String,
+        /// Number of token forward passes to execute per backend (`1..=64`).
+        steps: u16,
+    },
+    /// Urgent `Ctrl+C` cancellation halting any active cooperative generation stream.
+    Cancel,
+}
+
+/// Typed asynchronous response or token-stream event emitted by `AiActor` (`"ai"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AiEvent {
+    /// Incremental token/character slice emitted during cooperative generation.
+    StreamChunk {
+        /// Newly generated UTF-8 fragment.
+        text: String,
+    },
+    /// Final completion trailer emitted once cooperative generation finishes or is cancelled.
+    StreamFinished {
+        /// Human-readable throughput / token-count trailer line.
+        summary: String,
+    },
+    /// Formatted `.klastai` model architecture and byte-offset report.
+    ModelInfo {
+        /// Multi-line inspection table.
+        report: String,
+    },
+    /// Diagnostic error description (e.g. missing `.klastai` file or corrupt `KAI1` header).
+    Error {
+        /// Human-readable diagnostic error message.
+        message: String,
+    },
+}
+
 /// Verification summary for a single loaded binary firmware or NVRAM blob.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirmwareBlobSummary {
@@ -1199,6 +1275,21 @@ pub enum Message {
     /// [`SystemCmd::PrepareShutdown`] so peers finish enqueueing any final writes before
     /// [`StorageCmd::FlushAndSync`] runs.
     ShutdownSyncBarrier,
+
+    /// Dispatches a typed language-model command ([`AiCmd`]) to `AiActor`.
+    AiRequest {
+        /// Actor receiving [`Message::AiResponse`] events.
+        reply_to: ActorId,
+        /// Requested AI operation.
+        cmd: AiCmd,
+    },
+
+    /// Delivers an incremental token chunk, model inspection report, or error from `AiActor`.
+    AiResponse(AiEvent),
+
+    /// Self-scheduled continuation pulse allowing `AiActor` to yield between cooperative token
+    /// slices so `CompositorActor` (`KlastWM`) and keyboard input never stall.
+    AiStep,
 }
 
 #[inline]
@@ -1246,7 +1337,8 @@ impl Message {
             | Self::ScriptStep
             | Self::ScriptReplReady { .. }
             | Self::SystemControl(_)
-            | Self::ShutdownSyncBarrier => 0,
+            | Self::ShutdownSyncBarrier
+            | Self::AiStep => 0,
 
             Self::GpioRequest { cmd, .. } => match cmd {
                 GpioCmd::OledText { text, .. } => string_heap_bytes(text),
@@ -1394,15 +1486,38 @@ impl Message {
                 ScriptDialogResponse::Text(s) => string_heap_bytes(s),
             },
             Self::ScriptExited { summary, .. } => summary.as_ref().map_or(0, string_heap_bytes),
+
+            Self::AiRequest { cmd, .. } => match cmd {
+                AiCmd::BigramGenerate { prompt, .. } => string_heap_bytes(prompt),
+                AiCmd::InspectModel { path } => string_heap_bytes(path),
+                AiCmd::TransformerGenerate {
+                    model_path, prompt, ..
+                } => string_heap_bytes(model_path) + string_heap_bytes(prompt),
+                AiCmd::Benchmark { model_path, .. } => string_heap_bytes(model_path),
+                AiCmd::Cancel => 0,
+            },
+
+            Self::AiResponse(ev) => match ev {
+                AiEvent::StreamChunk { text } => string_heap_bytes(text),
+                AiEvent::StreamFinished { summary } => string_heap_bytes(summary),
+                AiEvent::ModelInfo { report } => string_heap_bytes(report),
+                AiEvent::Error { message } => string_heap_bytes(message),
+            },
         }
     }
 
     /// Returns `true` for urgent interrupt/termination signals that bypass normal FIFO queueing
-    /// so infinite loops in `ScriptActor` respond immediately on the very next turn.
+    /// so infinite loops in `ScriptActor` or streaming runs in `AiActor` respond immediately.
     pub(crate) const fn is_urgent_control(&self) -> bool {
         matches!(
             self,
-            Self::ScriptInterrupt { .. } | Self::TerminateActor { .. } | Self::SystemControl(_)
+            Self::ScriptInterrupt { .. }
+                | Self::TerminateActor { .. }
+                | Self::SystemControl(_)
+                | Self::AiRequest {
+                    cmd: AiCmd::Cancel,
+                    ..
+                }
         )
     }
 }

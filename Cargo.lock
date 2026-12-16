@@ -415,6 +415,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "klast-ai"
+version = "0.1.0"
+
+[[package]]
 name = "klast-core"
 version = "0.5.0"
 
@@ -427,10 +431,26 @@ name = "klastos-arch-arm"
 version = "0.1.0"
 
 [[package]]
+name = "klastos-arch-riscv64"
+version = "0.1.0"
+
+[[package]]
 name = "klastos-bcm283x"
 version = "0.1.0"
 dependencies = [
  "klastos-hal",
+ "rand_core",
+]
+
+[[package]]
+name = "klastos-bsp-orangepi-rv2"
+version = "0.1.0"
+dependencies = [
+ "klast-ai",
+ "klastos-arch-riscv64",
+ "klastos-hal",
+ "klastos-kernel",
+ "klastos-services",
  "rand_core",
 ]
 
@@ -489,6 +509,7 @@ dependencies = [
  "embedded-io",
  "embedded-sdmmc",
  "embedded-tls",
+ "klast-ai",
  "klast-core",
  "klastos-gfx",
  "klastos-hal",

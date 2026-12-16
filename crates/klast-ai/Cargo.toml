@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-3.0-only
+
+[package]
+name = "klast-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Educational #![no_std] neural network & INT8 Nano-Transformer primitives for klastOS"
+
+[dependencies]

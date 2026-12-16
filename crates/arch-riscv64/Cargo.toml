@@ -1,0 +1,9 @@
+[package]
+name = "klastos-arch-riscv64"
+description = "Low-level 64-bit RISC-V (RV64GC + RVV 1.0) S-mode startup assembly, OpenSBI interface, sstatus FS/VS activation, and stvec trap handling for KlastOS"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]

@@ -12,8 +12,11 @@ members = [
     "crates/services",
     "crates/arch-arm",
     "crates/arch-aarch64",
+    "crates/arch-riscv64",
     "crates/bsp-rpi-zero",
     "crates/bsp-rpi3",
+    "crates/bsp-orangepi-rv2",
+    "crates/klast-ai",
 ]
 default-members = [
     "crates/bsp-rpi-zero",
@@ -38,6 +41,8 @@ klastos-klastscript = { path = "crates/klastscript" }
 klastos-services = { path = "crates/services" }
 klastos-arch-arm = { path = "crates/arch-arm" }
 klastos-arch-aarch64 = { path = "crates/arch-aarch64" }
+klastos-arch-riscv64 = { path = "crates/arch-riscv64" }
+klast-ai = { path = "crates/klast-ai", default-features = false }
 # Shared `#![no_std]` + `alloc` desktop/OS core crates from our GitHub Organization submodules
 # (`vendor/klast` and `vendor/klastwm`, initialized via `git clone --recurse-submodules`):
 klast-core = { path = "vendor/klast/crates/klast-core", default-features = false }

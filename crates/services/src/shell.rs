@@ -19,13 +19,14 @@ use core::fmt::Write as _;
 use klastos_gfx::{FONT_HEIGHT, FONT_WIDTH, MASCOT_NAME, RELEASE_CODENAME, Rect, SPLASH_DARK_FG};
 use klastos_hal::{GpioPinSnapshot, PinLevel, PinMode};
 use klastos_kernel::{
-    Actor, ActorId, ActorLifecycleState, ActorSummary, Context, DrawList, FirmwareStatusReport,
-    GpioCmd, GpioEvent, HttpResponse, Message, NetStatusReport, ScriptDialogRequest,
-    ScriptDialogResponse, StorageCmd, StorageEntry, StorageEvent, SystemCmd, TelemetryQuery,
-    TelemetryReport, WindowId, WmAction, WmLayoutMode, WmWindowInfo,
+    Actor, ActorId, ActorLifecycleState, ActorSummary, AiCmd, AiEvent, Context, DrawList,
+    FirmwareStatusReport, GpioCmd, GpioEvent, HttpResponse, Message, NetStatusReport,
+    ScriptDialogRequest, ScriptDialogResponse, StorageCmd, StorageEntry, StorageEvent, SystemCmd,
+    TelemetryQuery, TelemetryReport, WindowId, WmAction, WmLayoutMode, WmWindowInfo,
 };
 use klastos_klastscript::{ReplLineStatus, check_repl_completeness, parse_program};
 
+use crate::ai::{AI_ACTOR_NAME, CODE_MODEL_PATH, DEFAULT_MODEL_PATH, STORY_MODEL_PATH};
 use crate::arcade::{ArcadeActor, ArcadeGameKind, HIGHSCORES_PATH, HighScoreTable};
 use crate::browser::{DEFAULT_START_TARGET, KlastBrowserActor, rewrite_url};
 use crate::compositor::{COMPOSITOR_ACTOR_NAME, SAFE_POWEROFF_MESSAGE, format_welcome_guide_card};
@@ -156,6 +157,7 @@ pub struct ShellActor {
     cwd: String,
     pending_cd: Option<String>,
     pending_cat_mode: CatMode,
+    pending_hexdump_bytes: Option<usize>,
     pending_klastfetch: bool,
     pending_games_list: bool,
     pager_queue: VecDeque<String>,
@@ -196,6 +198,7 @@ pub struct ShellActor {
     repl_busy: bool,
     repl_code_buf: String,
     active_dialog: Option<ActiveDialog>,
+    fg_ai_streaming: bool,
     instance_num: u32,
     pending_direct_shutdown: bool,
 }
@@ -217,6 +220,7 @@ impl ShellActor {
             cwd: String::from("/"),
             pending_cd: None,
             pending_cat_mode: CatMode::Normal,
+            pending_hexdump_bytes: None,
             pending_klastfetch: false,
             pending_games_list: false,
             pager_queue: VecDeque::new(),
@@ -254,6 +258,7 @@ impl ShellActor {
             repl_busy: false,
             repl_code_buf: String::new(),
             active_dialog: None,
+            fg_ai_streaming: false,
             instance_num,
             pending_direct_shutdown: false,
         }
@@ -1332,7 +1337,7 @@ impl ShellActor {
     }
 
     fn is_script_busy_without_input(&self) -> bool {
-        if self.fg_script_spawning || self.repl_spawning {
+        if self.fg_script_spawning || self.repl_spawning || self.fg_ai_streaming {
             return true;
         }
         let waiting_interactive = self.script_awaiting_input || self.active_dialog.is_some();
@@ -2312,14 +2317,27 @@ impl ShellActor {
     }
 
     fn format_binary_hex_preview(data: &[u8]) -> String {
-        let preview_len = data.len().min(512);
+        Self::format_hex_dump(data, 512, true)
+    }
+
+    fn format_hex_dump(data: &[u8], max_bytes: usize, is_binary_fallback: bool) -> String {
+        let preview_len = data.len().min(max_bytes);
         let mut out = String::with_capacity(preview_len * 4 + 128);
-        let _ = writeln!(
-            out,
-            "[binary file: {} bytes; showing {} B hex dump]",
-            data.len(),
-            preview_len
-        );
+        if is_binary_fallback {
+            let _ = writeln!(
+                out,
+                "[binary file: {} bytes; showing {} B hex dump]",
+                data.len(),
+                preview_len
+            );
+        } else {
+            let _ = writeln!(
+                out,
+                "[hexdump: {} total bytes; showing {} B]",
+                data.len(),
+                preview_len
+            );
+        }
         for (row_idx, chunk) in data[..preview_len].chunks(16).enumerate() {
             let _ = write!(out, "{:04x}: ", row_idx * 16);
             for i in 0..16 {
@@ -2343,6 +2361,12 @@ impl ShellActor {
     }
 
     fn handle_file_data(&mut self, data: &[u8], ctx: &mut Context<'_>) {
+        if let Some(max_bytes) = self.pending_hexdump_bytes.take() {
+            let mut out = Self::format_hex_dump(data, max_bytes, false);
+            out.push_str(PROMPT);
+            self.emit_both(out, ctx);
+            return;
+        }
         if self.pending_games_list {
             self.pending_games_list = false;
             let table = HighScoreTable::parse_bytes(data);
@@ -2611,6 +2635,10 @@ impl ShellActor {
                 );
                 let _ = writeln!(
                     out,
+                    "    hexdump <file> [bytes] Inspect raw binary bytes in hex + ASCII (default 64 B)"
+                );
+                let _ = writeln!(
+                    out,
                     "    write <file> <text>    Create or overwrite <file> on the FAT32 SD card"
                 );
                 let _ = writeln!(
@@ -2636,6 +2664,27 @@ impl ShellActor {
                 let _ = writeln!(
                     out,
                     "    fw [status|reload]     Inspect or reload chunked CYW43 /firmware/ blobs"
+                );
+                let _ = writeln!(out, "  Bare-Metal AI & Nano-Transformer (AiActor):");
+                let _ = writeln!(
+                    out,
+                    "    ai story \"<prompt>\"    Stream Mochi Storyteller Nano-Transformer (/models/mochi_stories.klastai)"
+                );
+                let _ = writeln!(
+                    out,
+                    "    ai code \"<prompt>\"     Stream KlastScript Helper Nano-Transformer (or Ctrl+Space in edit!)"
+                );
+                let _ = writeln!(
+                    out,
+                    "    ai bigram <prompt>     Stream Cycle-1 Markov predictions cooperatively (Ctrl+C stops)"
+                );
+                let _ = writeln!(
+                    out,
+                    "    ai info <file.klastai> Inspect .klastai (KAI1) model header, tensors & INT8 size"
+                );
+                let _ = writeln!(
+                    out,
+                    "    ai bench [model]       Benchmark Scalar Rust vs. RISC-V RVV 1.0 (cycles & tok/s)"
                 );
                 let _ = writeln!(out, "  Actors, Memory & Live Dashboard (TelemetryActor):");
                 let _ = writeln!(
@@ -2768,6 +2817,34 @@ impl ShellActor {
                 self.dispatch_storage(StorageCmd::ReadFile { path }, ctx);
             }
 
+            "hexdump" => {
+                let Some((file_tok, rem)) = Self::split_first_arg(rest) else {
+                    self.emit_both(
+                        format!("usage: hexdump <file> [max_bytes]\n{PROMPT}"),
+                        ctx,
+                    );
+                    return;
+                };
+                let max_bytes = match Self::split_first_arg(rem) {
+                    None => 64usize,
+                    Some((len_tok, _)) => match len_tok.parse::<usize>() {
+                        Ok(n) if n > 0 => n.clamp(16, 4096),
+                        _ => {
+                            self.emit_both(
+                                format!("usage: hexdump <file> [max_bytes]\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        }
+                    },
+                };
+                let path = self.resolve_cwd_path(&file_tok);
+                self.pending_hexdump_bytes = Some(max_bytes);
+                self.dispatch_storage(StorageCmd::ReadFile { path }, ctx);
+            }
+
+            "ai" => self.execute_ai_subcommand(rest, ctx),
+
             "write" | "append" => {
                 let append = cmd == "append";
                 let Some((file_tok, text_rest)) = Self::split_first_arg(rest) else {
@@ -2860,10 +2937,10 @@ impl ShellActor {
                 let path = self.resolve_cwd_path(&file_tok);
                 ctx.spawn_actor(Box::new(KlastEditActor::new(path.clone())), true);
                 self.feed_graphical_terminal(&format!(
-                    "opened KlastEdit window for '{path}' (i: insert, Tab: Acme tag, :wq: save&quit)\n{PROMPT}"
+                    "opened KlastEdit window for '{path}' (i: insert, Ctrl+Space: AI code, Tab: Acme tag, :wq: save&quit)\n{PROMPT}"
                 ));
                 ctx.emit_console(format!(
-                    "opened KlastEdit window for '{path}' (i: insert, Tab: Acme tag, :wq: save&quit)\n"
+                    "opened KlastEdit window for '{path}' (i: insert, Ctrl+Space: AI code, Tab: Acme tag, :wq: save&quit)\n"
                 ));
             }
 
@@ -3689,6 +3766,7 @@ impl ShellActor {
                 | NET_ACTOR_NAME
                 | COMPOSITOR_ACTOR_NAME
                 | GPIO_ACTOR_NAME
+                | AI_ACTOR_NAME
                 | SHELL_ACTOR_NAME
         ) {
             self.emit_both(
@@ -4138,6 +4216,388 @@ impl ShellActor {
         let _ = write!(out, "{PROMPT}");
         out
     }
+
+    /// Parses a decimal temperature token (e.g. `"0.8"`, `"0"`, `"1.25"`) into hundredths (`0..=300`).
+    fn parse_temp_centi(raw: &str) -> Option<u16> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        let (whole_s, frac_s) = match trimmed.split_once('.') {
+            Some((w, f)) => (w, f),
+            None => (trimmed, ""),
+        };
+        let whole = if whole_s.is_empty() {
+            0u32
+        } else {
+            whole_s.parse::<u32>().ok()?
+        };
+        let mut frac_centi = 0u32;
+        let mut digits = frac_s.chars();
+        if let Some(d0) = digits.next() {
+            frac_centi += d0.to_digit(10)? * 10;
+            if let Some(d1) = digits.next() {
+                frac_centi += d1.to_digit(10)?;
+                for extra in digits {
+                    extra.to_digit(10)?;
+                }
+            }
+        }
+        let total = whole.saturating_mul(100).saturating_add(frac_centi);
+        if total <= 300 {
+            Some(total as u16)
+        } else {
+            None
+        }
+    }
+
+    fn strip_outer_quotes(raw: &str) -> &str {
+        let t = raw.trim();
+        if t.len() >= 2
+            && ((t.starts_with('"') && t.ends_with('"'))
+                || (t.starts_with('\'') && t.ends_with('\'')))
+        {
+            &t[1..t.len() - 1]
+        } else {
+            t
+        }
+    }
+
+    fn execute_ai_subcommand(&mut self, args: &str, ctx: &mut Context<'_>) {
+        let Some(ai_id) = ctx.lookup_actor(AI_ACTOR_NAME) else {
+            self.emit_both(
+                format!("error: '{AI_ACTOR_NAME}' actor not found\n{PROMPT}"),
+                ctx,
+            );
+            return;
+        };
+
+        let trimmed = args.trim();
+        let (sub, rest) = match trimmed.split_once(char::is_whitespace) {
+            Some((s, r)) => (s, r.trim()),
+            None => (trimmed, ""),
+        };
+
+        match sub {
+            "story" | "code" | "run" => {
+                let (model_path, mut cursor, default_temp, default_prompt, default_block_stop) =
+                    if sub == "story" {
+                        (
+                            String::from(STORY_MODEL_PATH),
+                            rest,
+                            35u16,
+                            "Mochi found a glowing",
+                            false,
+                        )
+                    } else if sub == "code" {
+                        (
+                            String::from(CODE_MODEL_PATH),
+                            rest,
+                            15u16,
+                            "func blink",
+                            true,
+                        )
+                    } else {
+                        let Some((file_tok, rem)) = Self::split_first_arg(rest) else {
+                            self.emit_both(
+                                format!(
+                                    "usage: ai run <model.klastai> [--temp 0.4] [--len 64] \"<prompt>\"\n{PROMPT}"
+                                ),
+                                ctx,
+                            );
+                            return;
+                        };
+                        (self.resolve_cwd_path(&file_tok), rem, 40u16, "Mochi ", false)
+                    };
+
+                let mut temp_centi: u16 = default_temp;
+                let mut max_tokens: u16 = 56;
+                let mut seed: Option<u64> = None;
+                let mut stop_at_block_end = default_block_stop;
+
+                while let Some((tok, rem)) = Self::split_first_arg(cursor) {
+                    match tok.as_str() {
+                        "--temp" | "-t" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai {sub} [--temp 0.0..3.0] [--len N] \"<prompt>\"\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Some(tc) = Self::parse_temp_centi(&val_tok) else {
+                                self.emit_both(
+                                    format!("error: invalid temperature '{val_tok}' (expected 0.0..3.0)\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            temp_centi = tc;
+                            cursor = rem2;
+                        }
+                        "--len" | "-n" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai {sub} [--temp 0.0..3.0] [--len N] \"<prompt>\"\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Ok(n) = val_tok.parse::<u16>() else {
+                                self.emit_both(
+                                    format!("error: invalid length '{val_tok}'\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            max_tokens = n.clamp(1, 512);
+                            stop_at_block_end = false;
+                            cursor = rem2;
+                        }
+                        "--seed" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai {sub} [--seed U64] \"<prompt>\"\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Ok(s) = val_tok.parse::<u64>() else {
+                                self.emit_both(
+                                    format!("error: invalid seed '{val_tok}'\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            seed = Some(s);
+                            cursor = rem2;
+                        }
+                        _ => break,
+                    }
+                }
+
+                let unquoted = Self::strip_outer_quotes(cursor);
+                let prompt = if unquoted.is_empty() {
+                    String::from(default_prompt)
+                } else {
+                    String::from(unquoted)
+                };
+
+                match ctx.send(
+                    ai_id,
+                    Message::AiRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: AiCmd::TransformerGenerate {
+                            model_path,
+                            prompt,
+                            max_tokens,
+                            temp_centi,
+                            seed,
+                            echo_prompt: true,
+                            stop_at_block_end,
+                        },
+                    },
+                ) {
+                    Ok(()) => {
+                        self.fg_ai_streaming = true;
+                        self.awaiting_reply = true;
+                    }
+                    Err(err) => {
+                        self.emit_both(format!("error: ai {sub} failed: {err}\n{PROMPT}"), ctx);
+                    }
+                }
+            }
+
+            "bigram" => {
+                let mut temp_centi: u16 = 80;
+                let mut max_chars: u16 = 120;
+                let mut seed: Option<u64> = None;
+                let mut cursor = rest;
+
+                while let Some((tok, rem)) = Self::split_first_arg(cursor) {
+                    match tok.as_str() {
+                        "--temp" | "-t" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai bigram [--temp 0.0..3.0] [--len N] <prompt>\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Some(tc) = Self::parse_temp_centi(&val_tok) else {
+                                self.emit_both(
+                                    format!("error: invalid temperature '{val_tok}' (expected 0.0..3.0)\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            temp_centi = tc;
+                            cursor = rem2;
+                        }
+                        "--len" | "-n" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai bigram [--temp 0.0..3.0] [--len N] <prompt>\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Ok(n) = val_tok.parse::<u16>() else {
+                                self.emit_both(
+                                    format!("error: invalid length '{val_tok}'\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            max_chars = n.clamp(1, 1024);
+                            cursor = rem2;
+                        }
+                        "--seed" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai bigram [--seed U64] <prompt>\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Ok(s) = val_tok.parse::<u64>() else {
+                                self.emit_both(
+                                    format!("error: invalid seed '{val_tok}'\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            seed = Some(s);
+                            cursor = rem2;
+                        }
+                        _ => break,
+                    }
+                }
+
+                let prompt = if cursor.is_empty() {
+                    String::from("Mochi ")
+                } else {
+                    String::from(cursor)
+                };
+
+                match ctx.send(
+                    ai_id,
+                    Message::AiRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: AiCmd::BigramGenerate {
+                            prompt,
+                            max_chars,
+                            temp_centi,
+                            seed,
+                        },
+                    },
+                ) {
+                    Ok(()) => {
+                        self.fg_ai_streaming = true;
+                        self.awaiting_reply = true;
+                    }
+                    Err(err) => {
+                        self.emit_both(format!("error: ai bigram failed: {err}\n{PROMPT}"), ctx);
+                    }
+                }
+            }
+
+            "info" => {
+                let path = match Self::split_first_arg(rest) {
+                    Some((file_tok, _)) => self.resolve_cwd_path(&file_tok),
+                    None => {
+                        self.emit_both(
+                            format!(
+                                "usage: ai info <model.klastai>  (e.g. 'ai info {DEFAULT_MODEL_PATH}')\n{PROMPT}"
+                            ),
+                            ctx,
+                        );
+                        return;
+                    }
+                };
+
+                match ctx.send(
+                    ai_id,
+                    Message::AiRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: AiCmd::InspectModel { path },
+                    },
+                ) {
+                    Ok(()) => {
+                        self.awaiting_reply = true;
+                    }
+                    Err(err) => {
+                        self.emit_both(format!("error: ai info failed: {err}\n{PROMPT}"), ctx);
+                    }
+                }
+            }
+
+            "bench" | "benchmark" => {
+                let mut steps: u16 = crate::ai::DEFAULT_BENCH_STEPS;
+                let mut model_path = String::from(STORY_MODEL_PATH);
+                let mut cursor = rest;
+
+                while let Some((tok, rem)) = Self::split_first_arg(cursor) {
+                    match tok.as_str() {
+                        "--len" | "-n" | "--steps" | "--tokens" => {
+                            let Some((val_tok, rem2)) = Self::split_first_arg(rem) else {
+                                self.emit_both(
+                                    format!("usage: ai bench [--steps 1..64] [model.klastai]\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            let Ok(n) = val_tok.parse::<u16>() else {
+                                self.emit_both(
+                                    format!("error: invalid benchmark step count '{val_tok}'\n{PROMPT}"),
+                                    ctx,
+                                );
+                                return;
+                            };
+                            steps = n.clamp(1, 64);
+                            cursor = rem2;
+                        }
+                        other if other.starts_with('-') => {
+                            self.emit_both(
+                                format!("usage: ai bench [--steps 1..64] [model.klastai]\n{PROMPT}"),
+                                ctx,
+                            );
+                            return;
+                        }
+                        _ => {
+                            model_path = self.resolve_cwd_path(&tok);
+                            cursor = rem;
+                        }
+                    }
+                }
+
+                match ctx.send(
+                    ai_id,
+                    Message::AiRequest {
+                        reply_to: ctx.self_id(),
+                        cmd: AiCmd::Benchmark { model_path, steps },
+                    },
+                ) {
+                    Ok(()) => {
+                        self.fg_ai_streaming = true;
+                        self.awaiting_reply = true;
+                    }
+                    Err(err) => {
+                        self.emit_both(format!("error: ai bench failed: {err}\n{PROMPT}"), ctx);
+                    }
+                }
+            }
+
+            _ => {
+                self.emit_both(
+                    format!(
+                        "usage: ai <story \"<prompt>\" | code \"<prompt>\" | bench [model.klastai] | run <model.klastai> \"<prompt>\" | bigram <prompt> | info <model.klastai>>\n  try: ai story \"Mochi found a glowing\"\n  try: ai code \"func blink\"\n  try: ai bench\n{PROMPT}"
+                    ),
+                    ctx,
+                );
+            }
+        }
+    }
 }
 
 impl Actor for ShellActor {
@@ -4260,6 +4720,7 @@ impl Actor for ShellActor {
                         let was_run = self.pending_run_script.take();
                         let was_games = self.pending_games_list;
                         self.pending_games_list = false;
+                        self.pending_hexdump_bytes = None;
                         self.pending_cat_mode = CatMode::Normal;
                         if was_games {
                             let out = Self::render_games_catalog(&HighScoreTable::default());
@@ -4349,6 +4810,36 @@ impl Actor for ShellActor {
                 self.awaiting_reply = false;
                 self.drain_deferred_rx(ctx);
             }
+
+            Message::AiResponse(ev) => match ev {
+                AiEvent::StreamChunk { text } => {
+                    if !text.is_empty() {
+                        self.emit_both(text, ctx);
+                    }
+                }
+                AiEvent::StreamFinished { summary } => {
+                    self.fg_ai_streaming = false;
+                    self.awaiting_reply = false;
+                    self.emit_both(format!("{summary}{PROMPT}"), ctx);
+                    self.drain_deferred_rx(ctx);
+                }
+                AiEvent::ModelInfo { mut report } => {
+                    self.fg_ai_streaming = false;
+                    self.awaiting_reply = false;
+                    if !report.ends_with('\n') {
+                        report.push('\n');
+                    }
+                    report.push_str(PROMPT);
+                    self.emit_both(report, ctx);
+                    self.drain_deferred_rx(ctx);
+                }
+                AiEvent::Error { message } => {
+                    self.fg_ai_streaming = false;
+                    self.awaiting_reply = false;
+                    self.emit_both(format!("error: ai: {message}\n{PROMPT}"), ctx);
+                    self.drain_deferred_rx(ctx);
+                }
+            },
 
             Message::ScriptStarted {
                 from,
@@ -4457,7 +4948,17 @@ impl Actor for ShellActor {
                 } else if self.is_script_busy_without_input() {
                     match byte {
                         0x03 => {
-                            if let Some(script_id) = self.fg_script.or(self.repl_actor) {
+                            if self.fg_ai_streaming {
+                                if let Some(ai_id) = ctx.lookup_actor(AI_ACTOR_NAME) {
+                                    let _ = ctx.send(
+                                        ai_id,
+                                        Message::AiRequest {
+                                            reply_to: ctx.self_id(),
+                                            cmd: AiCmd::Cancel,
+                                        },
+                                    );
+                                }
+                            } else if let Some(script_id) = self.fg_script.or(self.repl_actor) {
                                 let _ = ctx.send(
                                     script_id,
                                     Message::ScriptInterrupt {
@@ -4569,6 +5070,7 @@ impl Actor for ShellActor {
                 self.active_dialog = None;
                 self.fg_script = None;
                 self.repl_actor = None;
+                self.fg_ai_streaming = false;
                 if self.instance_num > 1 {
                     ctx.exit_self();
                     return;
