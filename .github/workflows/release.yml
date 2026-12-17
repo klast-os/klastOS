@@ -24,9 +24,31 @@ jobs:
           submodules: recursive
 
       - name: Install Typst
-        uses: taiki-e/install-action@v2
-        with:
-          tool: typst
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_json="$(mktemp)"
+          curl -fsSL https://api.github.com/repos/typst/typst/releases/latest > "$release_json"
+          typst_version="$(
+            python3 - "$release_json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], "rb") as file:
+              release = json.load(file)
+          print(release["tag_name"].removeprefix("v"))
+          PY
+          )"
+          archive="/tmp/typst-x86_64-unknown-linux-musl.tar.xz"
+          curl -fL \
+            "https://github.com/typst/typst/releases/download/v${typst_version}/typst-x86_64-unknown-linux-musl.tar.xz" \
+            -o "$archive"
+          mkdir -p /tmp/typst-install
+          tar -xJf "$archive" -C /tmp/typst-install
+          typst_bin="$(find /tmp/typst-install -type f -name typst -perm /111 -print -quit)"
+          test -n "$typst_bin"
+          sudo install -m 0755 "$typst_bin" /usr/local/bin/typst
+          typst --version
 
       - name: Install sans-serif fonts (Romanian diacritics) & Pillow
         run: sudo apt-get update && sudo apt-get install -y fonts-dejavu fonts-liberation python3-pil
