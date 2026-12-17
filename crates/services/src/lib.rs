@@ -17,6 +17,9 @@
 //!   sequencer (`Uninitialized` -> `WaitingForFirmware` -> `Ready`) ahead of Milestone 7.
 //! - [`KlastEditActor`]: modal text editor actor (`edit <file>`) with Normal/Insert/Command
 //!   modes and a Plan 9 Acme-inspired tag bar (`[ Save | Reload | Exec | Close ]`).
+//! - [`klastedit`]: pure `#![no_std]` + `alloc` editing core behind `KlastEditActor`
+//!   (Acme `Buffer` model with dirty/revision tracking, transactional undo/redo, global
+//!   `SnarfBuffer`, editable tag bar with `Tag`/`Body` focus zones).
 //! - [`KlastBrowserActor`]: native `klast` web & Markdown browser actor (`klast [url|file]`)
 //!   with `DomNode` AST, tracker/cookie stripping, smart URL rewriting, and `/bookmarks/` export.
 //! - [`ShellActor`]: dual-mode interactive CLI mirroring I/O across UART and a graphical
@@ -38,6 +41,7 @@ pub mod editor;
 pub mod firmware;
 pub mod gpio;
 pub mod http;
+pub mod klastedit;
 pub mod net;
 pub mod script;
 pub mod shell;
@@ -61,6 +65,10 @@ pub use compositor::{
 };
 pub use demo::{DEMO_ACTOR_NAME, DemoMonitorActor};
 pub use editor::{EDITOR_ACTOR_NAME, KlastEditActor};
+pub use klastedit::{
+    Buffer, BufferKind, Delta, EditCommand, EditView, EditorManager, FocusZone, GapText,
+    SnarfBuffer, TagBar, TextField, UndoStack,
+};
 pub use firmware::{
     Cyw43FirmwareProfile, FW_BCM43430_BIN, FW_BCM43430_TXT, FW_BCM43436_BIN, FW_BCM43436_TXT,
     FirmwareSequencer, LoadedFirmwareBlob, WIFI_FIRMWARE_ACTOR_NAME, WifiBootstrapActor,

@@ -113,6 +113,17 @@ Lansat prin **`edit <cale_fișier>`**, **`KlastEditActor`** (`crates/services/sr
 
 > **Trucul contextual `Exec` în stil Plan 9 Acme:** Dacă plasați cursorul pe o linie din document care conține un verb recunoscut (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload` sau `Close`) și apăsați **`Ctrl+E`** (sau activați butonul `[ Exec ]` din bara de sus), `KlastEdit` execută direct acea comandă!
 
+### Nucleul pur de editare `#![no_std]`: `klastedit` (MVP, Faza 1)
+
+Toată logica de bază a editării din `KlastEdit` se află în modulul dedicat **`klastedit`** (`crates/services/src/klastedit/`): `#![no_std]` + `alloc`, **fără apeluri către framebuffer și fără geometrie de ferestre** — plasarea în mozaic rămâne în `klastwm-core` din interiorul `CompositorActor` (`REQ-KLAST-01`, Opțiunea A). Structură: `gap.rs` (gap buffer UTF-8 + amprentă FNV-1a), `undo.rs` (delta tranzacționale), `field.rs` (`TextField`: text + `dot` + revizie + undo), `buffer.rs` (`Buffer`), `tag.rs` (`TagBar`), `snarf.rs` (`SnarfBuffer`) și `mod.rs` (`EditView` / `EditorManager` / `FocusZone` / `EditCommand`).
+
+- **Modelul `Buffer` (`REQ-BUF-01`):** un gap buffer (`GapText`) care ajustează fiecare deplasament la o limită de caracter UTF-8 și nu panic-ează niciodată la intrări nevalide (U+FFFD prin lossy la încărcare), urmărit prin `path: Option<String>` (`None` = tampon anonim `New`), flag-urile `is_directory` / `is_errors_buf`, perechea de revizii `rev` / `saved_rev` — `is_dirty()` este exact `rev != saved_rev && !is_directory && !is_errors_buf` — și o amprentă ușoară FNV-1a `disk_stamp` (dimensiune + hash de conținut) pentru detectarea modificărilor externe la `Get`/`Put`.
+- **Undo / Redo tranzacționale (`REQ-BUF-03`):** intrări compacte delta `(pos, text șters, text inserat)`, grupate astfel încât tastarea consecutivă a câte unui caracter este un singur pas de undo; `undo()` / `redo()` restaurează intervale valide de cursor/selecție și contorul de revizie (undo până la `saved_rev` șterge indicatorul de modificări nesalvate).
+- **Bara de tag Acme editabilă (`REQ-UI-02` / `REQ-UI-03`):** fiecare vedere de fereastră de editor păstrează două câmpuri editabile — `tag` și `body` — fiecare cu propria selecție `dot: (start, end)`, plus un `active_zone: FocusZone` (`Tag` | `Body`). Formatul tag-ului: `<cale_sau_dir><□/■> [comenzi sistem] | [zonă utilizator]` — ex. fișier: `/foo/bar.txt□ Del Snarf Get | Put Undo Redo Look` (pătratul umplut `■` când e modificat), director: `/dir/ Del Snarf Get | `, `+Errors`: `/dir/+Errors Del Snarf | `. Zona utilizatorului de după `|` este păstrată verbatim la reîmprospările `Get`/`Put`, iar `TagBar::working_dir()` derive directorul de lucru al shell-ului (`REQ-SH-01`) din calea de dinaintea primului spațiu din tag.
+- **`SnarfBuffer` global & comenzi (`REQ-CMD-02`):** `EditorManager` deține un singur clipboard partajat pentru toate ferestrele de editor deschise, deci `Cut` / `Snarf` / `Paste` funcționează fără întrerupere între ferestre și între zonele `Tag` și `Body`; `Undo` / `Redo` rulează pe zona care are focusul.
+
+Teste unitare `#[cfg(test)]` pe gazdă (`cargo test -p klastos-services --lib`, integrate în `make test-services`) acoperă siguranța limitelor UTF-8, comutarea indicatorului dirty + undo până la `saved_rev`, despărțirea tag-ului stânga/dreapta cu păstrarea zonei utilizatorului, extracția `working_dir()`, dus-întors prin snarf între ferestre/zone, gruparea undo și detectarea modificărilor externe prin amprenta de disc.
+
 ---
 
 ## 4.5 Suita integrată de jocuri clasice Arcade (`ArcadeActor`)

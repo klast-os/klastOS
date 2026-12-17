@@ -113,6 +113,17 @@ Launched via **`edit <filepath>`**, **`KlastEditActor`** (`crates/services/src/e
 
 > **Acme Contextual `Exec` Trick:** If the cursor sits on a line inside your document containing a recognized Acme verb (`|sort`, `|trim`, `|upper`, `|lower`, `Save`, `Reload`, or `Close`) and you press **`Ctrl+E`** (or trigger `[ Exec ]` in the top tag bar), `KlastEdit` executes that verb directly—bringing Plan 9's "text as interface" workflow to bare-metal Raspberry Pi!
 
+### Pure `#![no_std]` Editing Core: `klastedit` (Phase 1 MVP)
+
+All core editing logic of `KlastEdit` lives in the dedicated pure **`klastedit`** module (`crates/services/src/klastedit/`): `#![no_std]` + `alloc`, with **no framebuffer calls and no window geometry** — tiling/placement stays with `klastwm-core` inside `CompositorActor` (`REQ-KLAST-01`, Option A). Layout: `gap.rs` (UTF-8 gap buffer + FNV-1a disk stamp), `undo.rs` (transactional deltas), `field.rs` (`TextField`: text + `dot` + revision + undo), `buffer.rs` (`Buffer`), `tag.rs` (`TagBar`), `snarf.rs` (`SnarfBuffer`), and `mod.rs` (`EditView` / `EditorManager` / `FocusZone` / `EditCommand`).
+
+- **`Buffer` model (`REQ-BUF-01`):** a gap buffer (`GapText`) that snaps every offset to a UTF-8 char boundary and never panics on invalid input (lossy U+FFFD on load), tracking `path: Option<String>` (`None` = untitled `New`), `is_directory` / `is_errors_buf`, the `rev` / `saved_rev` pair — `is_dirty()` is exactly `rev != saved_rev && !is_directory && !is_errors_buf` — and a lightweight FNV-1a `disk_stamp` (size + content hash) for external-change detection on `Get`/`Put`.
+- **Transactional `Undo` / `Redo` (`REQ-BUF-03`):** compact `(pos, removed, inserted)` delta entries, grouped so consecutive single-character typing is a single undo step; `undo()` / `redo()` restore valid cursor/selection ranges and the revision counter (undoing back to `saved_rev` clears the dirty flag).
+- **Editable Acme tag bar (`REQ-UI-02` / `REQ-UI-03`):** each editor window view holds two editable fields — `tag` and `body` — each with its own `dot: (start, end)` selection, plus an `active_zone: FocusZone` (`Tag` | `Body`). Tag format: `<path_or_dir><□/■> [system builtins] | [user scratchpad]` — e.g. file: `/foo/bar.txt□ Del Snarf Get | Put Undo Redo Look` (square filled `■` when dirty), directory: `/dir/ Del Snarf Get | `, `+Errors`: `/dir/+Errors Del Snarf | `. The user scratchpad right of `|` is preserved verbatim across `Get`/`Put` refreshes, and `TagBar::working_dir()` derives the shell working directory (`REQ-SH-01`) from the path before the first whitespace in the tag.
+- **Global `SnarfBuffer` & commands (`REQ-CMD-02`):** `EditorManager` owns one shared clipboard for every open editor window, so `Cut` / `Snarf` / `Paste` work seamlessly across windows and between `Tag` and `Body`; `Undo` / `Redo` run on whichever zone has focus.
+
+Host-side `#[cfg(test)]` unit tests (`cargo test -p klastos-services --lib`, wired into `make test-services`) cover UTF-8 boundary safety, dirty-flag flipping + undo back to `saved_rev`, tag left/right splitting with user-scratchpad preservation, `working_dir()` extraction, snarf round-trips across windows/zones, undo grouping, and disk-stamp external-change detection.
+
 ---
 
 ## 4.5 Built-In Classic Arcade Games Suite (`ArcadeActor`)

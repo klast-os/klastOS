@@ -149,7 +149,7 @@ test-examples:
 
 test-services:
 	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klastos-services $(VENDOR_FLAGS) \
-		--target-dir $(CURDIR)/target/host-tests --test welcome_and_shutdown
+		--target-dir $(CURDIR)/target/host-tests --lib --test welcome_and_shutdown
 
 test-ai:
 	cd /tmp && cargo test --manifest-path $(CURDIR)/Cargo.toml -p klast-ai $(VENDOR_FLAGS) \
