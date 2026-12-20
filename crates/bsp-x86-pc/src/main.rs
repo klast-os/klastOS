@@ -38,11 +38,22 @@ use klastos_services::{
     present_boot_splash_step,
 };
 
-use limine::request::{FramebufferRequest, HhdmRequest, MemoryMapRequest, RsdpRequest, StackSizeRequest};
 use limine::BaseRevision;
+use limine::request::{
+    FramebufferRequest, HhdmRequest, MemoryMapRequest, RequestsEndMarker, RequestsStartMarker,
+    RsdpRequest, StackSizeRequest,
+};
 
 #[used]
-static BASE_REVISION: BaseRevision = BaseRevision::new();
+#[unsafe(link_section = ".limine_reqs_start")]
+static REQUESTS_START_MARKER: RequestsStartMarker = RequestsStartMarker::new();
+
+// Request Limine Base Revision 2 so Limine maps the first 4 GiB of physical address
+// space (including the BIOS ROM RSDP at 0xE0000..0xFFFFF and ACPI_RECLAIMABLE/ACPI_NVS
+// RSDT/FADT/DSDT tables) into the HHDM without requiring a custom page-table mapper.
+#[used]
+#[unsafe(link_section = ".limine_reqs")]
+static BASE_REVISION: BaseRevision = BaseRevision::with_revision(2);
 
 #[used]
 #[unsafe(link_section = ".limine_reqs")]
@@ -64,6 +75,10 @@ static FRAMEBUFFER_REQUEST: FramebufferRequest = FramebufferRequest::new();
 #[unsafe(link_section = ".limine_reqs")]
 static RSDP_REQUEST: RsdpRequest = RsdpRequest::new();
 
+#[used]
+#[unsafe(link_section = ".limine_reqs_end")]
+static REQUESTS_END_MARKER: RequestsEndMarker = RequestsEndMarker::new();
+
 /// Kernel heap size carved out of a Limine "usable" memory-map region (24 MiB).
 const KERNEL_HEAP_BYTES: usize = 24 * 1024 * 1024;
 /// PIT system tick frequency (IRQ0).
@@ -72,33 +87,27 @@ const PIT_HZ: u32 = 1000;
 const ARCH_BADGE: &str = "x86_64";
 const PLATFORM_DESCRIPTION: &str = "x86-64 Legacy BIOS PC (Limine; ThinkPad T61 / QEMU)";
 
-unsafe extern "C" {
-    static __bss_start: u8;
-    static __bss_end: u8;
-    static __stack_top: u8;
-}
-
-/// Limine entry point: zero `.bss`, switch to the kernel stack, and enter Rust `kmain`.
-#[unsafe(no_mangle)]
-pub extern "C" fn _start() -> ! {
-    unsafe {
-        let bss_start = &raw const __bss_start as usize;
-        let bss_end = &raw const __bss_end as usize;
-        let mut p = bss_start;
-        while p < bss_end {
-            (p as *mut u8).write_volatile(0);
-            p += 1;
-        }
-        let stack_top = &raw const __stack_top as usize;
-        core::arch::asm!(
-            "mov rsp, {0}",
-            "xor rbp, rbp",
-            in(reg) stack_top,
-            options(nostack)
-        );
-    }
-    kmain()
-}
+// Pure assembly `_start` stub: avoids running any Rust function prologue before `.bss`
+// is zeroed or before switching `rsp` onto our 16-byte-aligned 256 KiB kernel stack.
+core::arch::global_asm!(
+    ".section .text",
+    ".global _start",
+    "_start:",
+    "    cli",
+    "    cld",
+    "    lea rdi, [rip + __bss_start]",
+    "    lea rcx, [rip + __bss_end]",
+    "    sub rcx, rdi",
+    "    xor eax, eax",
+    "    rep stosb",
+    "    lea rsp, [rip + __stack_top]",
+    "    xor rbp, rbp",
+    "    call kmain",
+    "1:",
+    "    cli",
+    "    hlt",
+    "    jmp 1b",
+);
 
 /// PIT-based monotonic clock (1000 Hz) implementing [`ClockSource`].
 #[derive(Clone, Copy)]
@@ -125,13 +134,18 @@ fn report_exception(vector: u64, rip: u64, error_code: u64) {
 }
 
 /// Rust kernel entry point, invoked by `_start` after Limine's long-mode handoff.
-fn kmain() -> ! {
+#[unsafe(no_mangle)]
+extern "C" fn kmain() -> ! {
     // 1. COM1 serial console for QEMU `-serial stdio` and debug logging.
     let mut console = console::PcConsole::new();
     let _ = console.init();
     {
         let mut w = UartWriter::new(&mut console);
-        let _ = writeln!(w, "\n[boot] KlastOS x86_64 (Limine, long mode) — COM1 online");
+        let _ = writeln!(
+            w,
+            "\n[boot] KlastOS x86_64 (Limine base_rev_ok={}) — COM1 online",
+            BASE_REVISION.is_supported()
+        );
     }
 
     // 2. Exception diagnostic hook.

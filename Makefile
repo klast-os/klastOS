@@ -319,7 +319,7 @@ build-t61-iso: elf-x86-pc
 run-x86_64: build-t61-iso $(SD_IMG)
 	@echo "==> Launching KlastOS x86_64 (Limine BIOS) in QEMU (-M pc) with FAT32 disk ($(SD_IMG)) on ATA primary master..."
 	@echo "==> Tip: Press Ctrl-A then X in terminal (or close QEMU window) to exit; 'shutdown' powers the VM off."
-	$(QEMU_X86_64) -M pc -m 512M -cdrom $(X86_ISO) \
+	$(QEMU_X86_64) -M pc -boot d -m 512M -cdrom $(X86_ISO) \
 		-drive file=$(SD_IMG),format=raw,if=ide,index=0,media=disk \
 		-serial stdio $(QEMU_DISPLAY) -no-reboot
 

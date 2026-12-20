@@ -84,15 +84,9 @@ IRQ 13
 IRQ 14
 IRQ 15
 
-// ---- Spurious/unused vector stub: EOI both PICs and return ----
+// ---- Unused vector stub (vectors 48..255): not driven by 8259 PIC ----
 .global spurious_stub
 spurious_stub:
-    push 0
-    push 0
-    mov al, 0x20
-    out 0xA0, al
-    out 0x20, al
-    add rsp, 16
     iretq
 
 // ---- Common paths ----
@@ -133,6 +127,7 @@ spurious_stub:
 .endm
 
 exc_common:
+    cld
     SAVE_REGS
     mov rdi, [rsp + 15*8]      // vector
     mov rsi, rsp                // saved register frame
@@ -140,6 +135,7 @@ exc_common:
     jmp restore_and_iret
 
 irq_common:
+    cld
     SAVE_REGS
     mov rdi, [rsp + 15*8]      // vector (32..47)
     mov rsi, rsp

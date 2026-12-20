@@ -92,7 +92,8 @@ impl AtaPio {
 
     fn select_lba28(&self, lba: u64, count: u8) {
         let b = self.base();
-        outb(b + REG_DRIVE - ATA_PRIMARY, 0xA0 | ((lba >> 24) & 0x0F) as u8);
+        // Bit 7 (1) | Bit 6 (1 = LBA mode) | Bit 5 (1) | Bit 4 (0 = Master) = 0xE0.
+        outb(b + REG_DRIVE - ATA_PRIMARY, 0xE0 | ((lba >> 24) & 0x0F) as u8);
         self.wait_400ns();
         outb(b + REG_COUNT - ATA_PRIMARY, count);
         outb(b + REG_LBA0 - ATA_PRIMARY, lba as u8);
@@ -109,7 +110,12 @@ impl BlockDevice for AtaPio {
             return Err(HalError::NotInitialized);
         }
         self.wait_not_bsy()?;
-        self.select_lba28(0, 0);
+        outb(ATA_PRIMARY + REG_DRIVE - ATA_PRIMARY, 0xA0);
+        self.wait_400ns();
+        outb(ATA_PRIMARY + REG_COUNT - ATA_PRIMARY, 0);
+        outb(ATA_PRIMARY + REG_LBA0 - ATA_PRIMARY, 0);
+        outb(ATA_PRIMARY + REG_LBA1 - ATA_PRIMARY, 0);
+        outb(ATA_PRIMARY + REG_LBA2 - ATA_PRIMARY, 0);
         outb(ATA_PRIMARY + REG_COMMAND - ATA_PRIMARY, CMD_IDENTIFY);
         self.wait_400ns();
         let s = self.status();
@@ -145,7 +151,7 @@ impl BlockDevice for AtaPio {
         if !self.initialized {
             return Err(HalError::NotInitialized);
         }
-        if buf.is_empty() || buf.len() % DEFAULT_BLOCK_SIZE != 0 {
+        if buf.is_empty() || !buf.len().is_multiple_of(DEFAULT_BLOCK_SIZE) {
             return Err(HalError::InvalidConfig);
         }
         let base = self.base();
@@ -158,12 +164,8 @@ impl BlockDevice for AtaPio {
             self.select_lba28(lba, 1);
             outb(base + REG_COMMAND - ATA_PRIMARY, CMD_READ_PIO);
             self.wait_drq()?;
-            let words = chunk.as_mut_ptr() as *mut u16;
-            for w in 0..256usize {
-                // SAFETY: `chunk` is 512 bytes = 256 words, all writable.
-                unsafe {
-                    words.add(w).write(inw(REG_DATA));
-                }
+            for pair in chunk.as_chunks_mut::<2>().0 {
+                *pair = inw(REG_DATA).to_le_bytes();
             }
             self.wait_400ns();
         }
@@ -174,7 +176,7 @@ impl BlockDevice for AtaPio {
         if !self.initialized {
             return Err(HalError::NotInitialized);
         }
-        if buf.is_empty() || buf.len() % DEFAULT_BLOCK_SIZE != 0 {
+        if buf.is_empty() || !buf.len().is_multiple_of(DEFAULT_BLOCK_SIZE) {
             return Err(HalError::InvalidConfig);
         }
         let base = self.base();
@@ -187,10 +189,8 @@ impl BlockDevice for AtaPio {
             self.select_lba28(lba, 1);
             outb(base + REG_COMMAND - ATA_PRIMARY, CMD_WRITE_PIO);
             self.wait_drq()?;
-            let words = chunk.as_ptr() as *const u16;
-            for w in 0..256usize {
-                // SAFETY: `chunk` is 512 bytes = 256 words, all readable.
-                outw(REG_DATA, unsafe { words.add(w).read() });
+            for &pair in chunk.as_chunks::<2>().0 {
+                outw(REG_DATA, u16::from_le_bytes(pair));
             }
             self.wait_not_bsy()?;
             self.wait_400ns();

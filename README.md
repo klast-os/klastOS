@@ -197,10 +197,10 @@ make check-nostd        # Verifies 100% #![no_std] dependency graph across all f
 
 ### 1b. x86-64 PC: Bootable Hybrid ISO/USB + QEMU
 
-The x86-64 port boots via the **Limine** boot protocol (Legacy BIOS). `make build-t61-iso` produces a bootable hybrid ISO/USB image at `dist/klartos-x86_64-t61.iso` (requires `limine` + `xorriso`, e.g. `brew install limine xorriso`); flash it to a USB stick with `dd` and boot it on real hardware (e.g. a ThinkPad T61) via the `F12` boot menu:
+The x86-64 port boots via the **Limine** boot protocol (Legacy BIOS). `make build-t61-iso` produces a bootable hybrid ISO/USB image at `dist/klastos-x86_64-t61.iso` (requires `limine` + `xorriso`, e.g. `brew install limine xorriso`); flash it to a USB stick with `dd` and boot it on real hardware (e.g. a ThinkPad T61) via the `F12` boot menu:
 
 ```sh
-make build-t61-iso      # -> dist/klartos-x86_64-t61.iso (El Torito + isohybrid MBR, Limine bios-install)
+make build-t61-iso      # -> dist/klastos-x86_64-t61.iso (El Torito + isohybrid MBR, Limine bios-install)
 make run-x86_64         # Boot the ISO in qemu-system-x86_64 (-M pc) with sd.img as ATA primary master
 ```
 

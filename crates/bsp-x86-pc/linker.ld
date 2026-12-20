@@ -35,24 +35,22 @@ SECTIONS
         *(.text .text.*)
     } :text
 
-    /* Limine finds the boot-protocol request statics by scanning the kernel ELF's
-     * section headers for an output section named exactly `.limine_reqs`, so it must
-     * NOT be merged into .rodata. */
-    . = ALIGN(0x1000);
-    .limine_reqs : AT(ADDR(.limine_reqs) - KERNEL_VIRT)
-    {
-        KEEP(*(.limine_reqs))
-    } :rodata
-
     . = ALIGN(0x1000);
     .rodata : AT(ADDR(.rodata) - KERNEL_VIRT)
     {
         *(.rodata .rodata.*)
     } :rodata
 
+    /* Limine locates boot-protocol requests inside writable loadable segments bounded by
+     * RequestsStartMarker (.limine_reqs_start) and RequestsEndMarker (.limine_reqs_end),
+     * and writes response pointers into their UnsafeCell fields before entering `_start`. */
     . = ALIGN(0x1000);
     .data : AT(ADDR(.data) - KERNEL_VIRT)
     {
+        . = ALIGN(8);
+        KEEP(*(.limine_reqs_start))
+        KEEP(*(.limine_reqs))
+        KEEP(*(.limine_reqs_end))
         *(.data .data.*)
     } :data
 

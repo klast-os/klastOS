@@ -22,7 +22,7 @@ impl PcSpeaker {
     /// Starts a square-wave tone at `freq_hz` (clamped to `50..=8000 Hz`).
     pub fn start_tone(&mut self, freq_hz: u16) -> u16 {
         let freq = freq_hz.clamp(50, 8000) as u32;
-        let divisor = (1_193_182 / freq).max(1).min(65535) as u16;
+        let divisor = (1_193_182 / freq).clamp(1, 65535) as u16;
         outb(PIT_MODE, 0xB6); // channel 2, lobyte/hibyte, mode 3 (square wave)
         outb(PIT_CH2_DATA, divisor as u8);
         outb(PIT_CH2_DATA, (divisor >> 8) as u8);
