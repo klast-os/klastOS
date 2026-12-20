@@ -13,9 +13,11 @@ members = [
     "crates/arch-arm",
     "crates/arch-aarch64",
     "crates/arch-riscv64",
+    "crates/arch-x86_64",
     "crates/bsp-rpi-zero",
     "crates/bsp-rpi3",
     "crates/bsp-orangepi-rv2",
+    "crates/bsp-x86-pc",
     "crates/klast-ai",
 ]
 default-members = [
@@ -42,7 +44,10 @@ klastos-services = { path = "crates/services" }
 klastos-arch-arm = { path = "crates/arch-arm" }
 klastos-arch-aarch64 = { path = "crates/arch-aarch64" }
 klastos-arch-riscv64 = { path = "crates/arch-riscv64" }
+klastos-arch-x86_64 = { path = "crates/arch-x86_64" }
 klast-ai = { path = "crates/klast-ai", default-features = false }
+# Limine boot protocol bindings (stable-compatible 0.5 line, no nightly features)
+limine = { version = "0.5", default-features = false }
 # Shared `#![no_std]` + `alloc` desktop/OS core crates from our GitHub Organization submodules
 # (`vendor/klast` and `vendor/klastwm`, initialized via `git clone --recurse-submodules`):
 klast-core = { path = "vendor/klast/crates/klast-core", default-features = false }

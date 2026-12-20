@@ -96,6 +96,7 @@ See the bilingual [OS manual](docs/os-manual) (EN/RO) for the full rationale.
 | **Milestone 6** | Modal Editor (`KlastEdit` + Acme Tag Bar), `KlastBrowserActor` & `klastfetch` | ARMv6K & AArch64 | **Implemented** |
 | **Milestone 7** | Native `CYW43430` / `CYW43436` SDIO Wi-Fi Driver (`ReadBlob` sequencer ready) | Pi Zero W & Pi Zero 2 W | **Pipeline Ready** |
 | **Milestone 8** | Orange Pi RV2 (SpacemiT K1, RV64GCV + RVV 1.0) + `AiActor` / `klast-ai` INT8 Nano-Transformer, QEMU `virt` | RV64GC (`riscv64gc-unknown-none-elf`) | **Implemented** |
+| **Milestone 9** | x86-64 Legacy BIOS PC port (`crates/arch-x86_64` + `crates/bsp-x86-pc`): Limine boot protocol, GDT/IDT/8259 PIC, 8254 PIT 1 kHz tick, i8042 PS/2 keyboard, ATA PIO LBA28 storage, PC speaker, ACPI S5 power-off — boots `KlastWM` + `KlastScript` + `ArcadeActor` + `klast` browser + `AiActor` on a Lenovo ThinkPad T61 or `qemu-system-x86_64` | x86-64 (`x86_64-unknown-none`) | **Implemented** |
 | **Future** | Allwinner H3 BSP (Orange Pi PC Plus) | ARMv7-A (`armv7a-none-eabihf`) | Planned |
 
 ---
@@ -151,8 +152,11 @@ klastos/
 │   ├── services/                   # Telemetry, Compositor, Net, Storage, Firmware, GPIO, Arcade, Edit, Browser, Shell
 │   ├── arch-arm/                   # 32-bit ARMv6K/ARMv7-A boot.s, self-relocator, VFPv2 init, vectors & WFI halt
 │   ├── arch-aarch64/               # 64-bit ARMv8-A boot.s (EL2->EL1, secondary core WFE park, NEON, VBAR_EL1)
+│   ├── arch-x86_64/                # x86-64 Long Mode: port I/O, GDT/IDT/8259 PIC, 8254 PIT, RDTSC, ACPI S5 power-off
 │   ├── bsp-rpi-zero/               # BCM2835 BSP (PERIPHERAL_BASE = 0x2000_0000) -> kernel.img
-│   └── bsp-rpi3/                   # BCM2837 BSP (PERIPHERAL_BASE = 0x3F00_0000) -> kernel8.img
+│   ├── bsp-rpi3/                   # BCM2837 BSP (PERIPHERAL_BASE = 0x3F00_0000) -> kernel8.img
+│   ├── bsp-orangepi-rv2/           # SpacemiT K1 BSP (OpenSBI + ramfb + virtio-blk) -> klastos-rv2.bin
+│   └── bsp-x86-pc/                 # x86-64 PC BSP (Limine, COM1+kbd, ATA PIO, PC speaker) -> klastos-x86-pc ELF + T61 ISO
 ├── examples/
 │   ├── en/                         # 19 English KlastScript (.ks) demos & 11 breadboard electronics projects
 │   └── ro/                         # 19 matching Romanian KlastScript (.ks) demos & electronics projects
@@ -181,15 +185,26 @@ git submodule update --init --recursive
 
 Submodules are pinned by commit SHA; `vendor/klastwm` is additionally tagged `v0.2.0` upstream — when updating a submodule, prefer moving the pin to a release tag.
 
-### 1. Build All Targets (`kernel.img` + `kernel8.img` + `klastos-rv2.bin`)
+### 1. Build All Targets (`kernel.img` + `kernel8.img` + `klastos-rv2.bin` + x86-64 ELF)
 
 During `cargo build`, `crates/gfx/build.rs` watches `../../assets/klastos_logo.jpeg` and automatically generates `klastos_logo_256.alpha` and `klastos_logo_96.alpha` in Cargo's `OUT_DIR`:
 
 ```sh
-make build              # Builds ARMv6 kernel.img + AArch64 kernel8.img + RV64 klastos-rv2.bin (~1 MiB each)
+make build              # Builds ARMv6 kernel.img + AArch64 kernel8.img + RV64 klastos-rv2.bin (~1 MiB each) + x86-64 klastos-x86-pc ELF
 make fetch-firmware     # Optional: populates /firmware/ on sd.img with CYW43430 & CYW43436 blobs
-make check-nostd        # Verifies 100% #![no_std] dependency graph across all three targets
+make check-nostd        # Verifies 100% #![no_std] dependency graph across all four targets
 ```
+
+### 1b. x86-64 PC: Bootable Hybrid ISO/USB + QEMU
+
+The x86-64 port boots via the **Limine** boot protocol (Legacy BIOS). `make build-t61-iso` produces a bootable hybrid ISO/USB image at `dist/klastos-x86_64-t61.iso` (requires `limine` + `xorriso`, e.g. `brew install limine xorriso`); flash it to a USB stick with `dd` and boot it on real hardware (e.g. a ThinkPad T61) via the `F12` boot menu:
+
+```sh
+make build-t61-iso      # -> dist/klastos-x86_64-t61.iso (El Torito + isohybrid MBR, Limine bios-install)
+make run-x86_64         # Boot the ISO in qemu-system-x86_64 (-M pc) with sd.img as ATA primary master
+```
+
+On x86-64, `GpioActor` runs in a safe mock/simulation mode (PC speaker tones, simulated DHT/sonar/OLED) while `klast-ai` CPU inference stays fully active; `shutdown` flushes FAT32 and powers off via ACPI S5 (QEMU `0x604` fallback).
 
 ### 2. Launch Graphical Desktop + UART Shell in QEMU
 
@@ -205,6 +220,9 @@ make run-net-rpi-zero
 # Standalone mode (built-in virtual gateway fallback without host SLIP daemon):
 make run-rpi-zero2
 make run-rpi-zero
+
+# x86-64 Legacy BIOS PC (Limine boot ISO, ThinkPad T61 / qemu-system-x86_64 -M pc):
+make run-x86_64
 ```
 
 *(Pass `QEMU_DISPLAY="-display none"` for headless UART-only execution, or press `Ctrl-A` then `X` in the terminal to exit QEMU.)*

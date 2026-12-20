@@ -5,6 +5,7 @@
 #   - rpi-zero     : Raspberry Pi Zero / Zero W (BCM2835, armv6k-none-eabihf, QEMU -M raspi0)  -> kernel.img
 #   - rpi-zero2    : Raspberry Pi Zero 2 W / 3B+ (BCM2837, aarch64-unknown-none, QEMU -M raspi3b) -> kernel8.img
 #   - orangepi-rv2 : Orange Pi RV2 (SpacemiT K1 RV64GCV + RVV 1.0, QEMU riscv64 -M virt)      -> klastos-rv2.bin
+#   - x86-pc       : Legacy BIOS x86_64 PC (Limine boot protocol, QEMU -M pc)                 -> dist/klastos-x86_64-t61.iso
 
 PROFILE            ?= release
 BOARD              ?= rpi-zero2
@@ -39,6 +40,18 @@ ORANGEPI_RV2_IMG   := klastos-rv2.bin
 QEMU_RISCV64       ?= qemu-system-riscv64
 QEMU_RV64_CPU      ?= rv64,v=true,vlen=256
 QEMU_RV64_ICOUNT   ?= -icount shift=0
+
+# Target 4: Legacy BIOS x86_64 PC (Limine boot protocol, ThinkPad T61 / QEMU `-M pc`)
+X86_64_TARGET      := x86_64-unknown-none
+X86_64_PKG         := klastos-bsp-x86-pc
+X86_64_ELF         := target/x86_64-unknown-none/$(PROFILE_DIR)/klastos-x86-pc
+X86_ISO_ROOT       := dist/iso-root-x86_64
+X86_ISO            := dist/klastos-x86_64-t61.iso
+QEMU_X86_64        ?= qemu-system-x86_64
+LIMINE             ?= limine
+XORRISO            ?= xorriso
+# Directory with Limine's boot binaries (limine-bios-cd.bin, limine-bios.sys), e.g. /opt/homebrew/share/limine
+LIMINE_SHARE       := $(dir $(shell command -v $(LIMINE) 2>/dev/null))../share/limine
 
 # Leave QEMU_DISPLAY empty by default so QEMU opens its native GUI window (Cocoa/GTK/SDL)
 # showing the VideoCore IV framebuffer alongside `-serial stdio`. Pass `QEMU_DISPLAY="-display none"`
@@ -76,6 +89,7 @@ endif
 CARGO_ENV          += CARGO_TARGET_ARMV6K_NONE_EABIHF_LINKER="$(LLD_BIN)"
 CARGO_ENV          += CARGO_TARGET_AARCH64_UNKNOWN_NONE_LINKER="$(LLD_BIN)"
 CARGO_ENV          += CARGO_TARGET_RISCV64GC_UNKNOWN_NONE_ELF_LINKER="$(LLD_BIN)"
+CARGO_ENV          += CARGO_TARGET_X86_64_UNKNOWN_NONE_LINKER="$(LLD_BIN)"
 
 # Auto-detect objcopy (`rust-objcopy` or `llvm-objcopy`)
 ifneq ($(shell command -v rust-objcopy 2>/dev/null),)
@@ -109,11 +123,12 @@ SLIP_PIPE          ?= /tmp/klastos_slip
         rpi-zero build-rpi-zero elf-rpi-zero run-rpi-zero run-net-rpi-zero run-elf-rpi-zero run-raspi1ap disasm-rpi-zero \
         rpi-zero2 build-rpi-zero2 elf-rpi-zero2 run-rpi-zero2 run-net-rpi-zero2 run-elf-rpi-zero2 disasm-rpi-zero2 \
         orangepi-rv2 build-orangepi-rv2 elf-orangepi-rv2 run-riscv64 run-orangepi-rv2 run-elf-riscv64 disasm-orangepi-rv2 \
+        x86-pc build-x86-pc elf-x86-pc build-t61-iso run-x86_64 run-x86-pc disasm-x86-pc \
         run run-net run-elf disasm check-nostd clean
 
 all: build
 
-build: build-rpi-zero build-rpi-zero2 build-orangepi-rv2 $(SD_IMG)
+build: build-rpi-zero build-rpi-zero2 build-orangepi-rv2 build-x86-pc $(SD_IMG)
 
 $(SD_IMG):
 	python3 tools/mkfat32.py $(SD_IMG) --firmware-dir $(FIRMWARE_DIR)
@@ -271,6 +286,50 @@ disasm-orangepi-rv2: elf-orangepi-rv2
 	@echo "Wrote disassembly to kernel-orangepi-rv2.disasm"
 
 # ==============================================================================
+# Legacy BIOS x86_64 PC (Limine boot protocol, ThinkPad T61 / QEMU `-M pc`)
+# ==============================================================================
+elf-x86-pc:
+	$(CARGO_ENV) cargo build -p $(X86_64_PKG) --target $(X86_64_TARGET) $(CARGO_PROFILE_FLAG) $(VENDOR_FLAGS)
+	@ls -lh $(X86_64_ELF)
+
+# The Limine protocol boots the raw ELF directly, so no objcopy step is needed.
+build-x86-pc: elf-x86-pc
+
+x86-pc: build-x86-pc
+
+# Bootable hybrid ISO/USB image: xorriso El Torito CD boot + `limine bios-install`
+# patched into the image, which also makes it isohybrid (dd-able to a USB stick).
+# Flash to a USB stick with:  dd if=$(X86_ISO) of=/dev/sdX bs=4M status=progress
+# and boot it on real hardware (e.g. ThinkPad T61) via the F12 boot menu.
+build-t61-iso: elf-x86-pc
+	@command -v $(LIMINE) >/dev/null 2>&1 || { echo "ERROR: 'limine' not found (e.g. brew install limine)"; exit 1; }
+	@command -v $(XORRISO) >/dev/null 2>&1 || { echo "ERROR: 'xorriso' not found (e.g. brew install xorriso)"; exit 1; }
+	@test -f $(LIMINE_SHARE)/limine-bios-cd.bin || { echo "ERROR: $(LIMINE_SHARE)/limine-bios-cd.bin not found"; exit 1; }
+	rm -rf $(X86_ISO_ROOT)
+	mkdir -p $(X86_ISO_ROOT)/boot
+	cp crates/bsp-x86-pc/limine.conf $(X86_ISO_ROOT)/boot/limine.conf
+	cp $(X86_64_ELF) $(X86_ISO_ROOT)/boot/klastos-x86_64.elf
+	cp $(LIMINE_SHARE)/limine-bios-cd.bin $(X86_ISO_ROOT)/boot/limine-bios-cd.bin
+	cp $(LIMINE_SHARE)/limine-bios.sys $(X86_ISO_ROOT)/boot/limine-bios.sys
+	$(XORRISO) -as mkisofs -R -b boot/limine-bios-cd.bin -no-emul-boot -boot-load-size 4 -boot-info-table \
+		-isohybrid-mbr $(LIMINE_SHARE)/limine-bios.sys -o $(X86_ISO) $(X86_ISO_ROOT)
+	$(LIMINE) bios-install $(X86_ISO)
+	@ls -lh $(X86_ISO)
+
+run-x86_64: build-t61-iso $(SD_IMG)
+	@echo "==> Launching KlastOS x86_64 (Limine BIOS) in QEMU (-M pc) with FAT32 disk ($(SD_IMG)) on ATA primary master..."
+	@echo "==> Tip: Press Ctrl-A then X in terminal (or close QEMU window) to exit; 'shutdown' powers the VM off."
+	$(QEMU_X86_64) -M pc -boot d -m 512M -cdrom $(X86_ISO) \
+		-drive file=$(SD_IMG),format=raw,if=ide,index=0,media=disk \
+		-serial stdio $(QEMU_DISPLAY) -no-reboot
+
+run-x86-pc: run-x86_64
+
+disasm-x86-pc: elf-x86-pc
+	$(OBJDUMP) -d -S $(X86_64_ELF) > klastos-x86-pc.disasm
+	@echo "Wrote disassembly to klastos-x86-pc.disasm"
+
+# ==============================================================================
 # Board-parameterized aliases (`make run` defaults to BOARD=rpi-zero2)
 # ==============================================================================
 run: run-$(BOARD)
@@ -285,7 +344,7 @@ disasm: disasm-$(BOARD)
 # either bare-metal target (with build-std, core/alloc are compiled from
 # rust-src and do not appear as a `std` package).
 check-nostd:
-	@for spec in "$(RPI_ZERO_PKG) $(RPI_ZERO_TARGET)" "$(RPI_ZERO2_PKG) $(RPI_ZERO2_TARGET)" "$(ORANGEPI_RV2_PKG) $(RISCV64_TARGET)"; do \
+	@for spec in "$(RPI_ZERO_PKG) $(RPI_ZERO_TARGET)" "$(RPI_ZERO2_PKG) $(RPI_ZERO2_TARGET)" "$(ORANGEPI_RV2_PKG) $(RISCV64_TARGET)" "$(X86_64_PKG) $(X86_64_TARGET)"; do \
 		set -- $$spec; \
 		if $(CARGO_ENV) cargo tree -e normal -p $$1 --target $$2 $(VENDOR_FLAGS) -i std >/dev/null 2>&1; then \
 			echo "FAIL: std leaked into the $$1 ($$2) dependency graph"; exit 1; \
@@ -295,4 +354,5 @@ check-nostd:
 
 clean:
 	cargo clean
-	rm -f $(RPI_ZERO_IMG) $(RPI_ZERO2_IMG) $(ORANGEPI_RV2_IMG) kernel.disasm kernel-rpi-zero.disasm kernel-rpi-zero2.disasm kernel-orangepi-rv2.disasm
+	rm -f $(RPI_ZERO_IMG) $(RPI_ZERO2_IMG) $(ORANGEPI_RV2_IMG) kernel.disasm kernel-rpi-zero.disasm kernel-rpi-zero2.disasm kernel-orangepi-rv2.disasm klastos-x86-pc.disasm
+	rm -rf $(X86_ISO_ROOT) $(X86_ISO)
