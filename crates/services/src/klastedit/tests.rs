@@ -366,8 +366,10 @@ fn snarf_buffer_round_trip() {
     s.set("again");
     s.clear();
     assert!(s.is_empty());
-    let s2 = SnarfBuffer::from_str("x");
+    let s2 = SnarfBuffer::with_text("x");
     assert_eq!(s2.get(), "x");
+    let s3 = SnarfBuffer::from("y");
+    assert_eq!(s3.get(), "y");
 }
 
 #[test]
@@ -461,14 +463,23 @@ fn undo_redo_commands_run_on_focused_zone_only() {
     assert!(mgr.execute(v, EditCommand::Redo));
     assert_eq!(mgr.view(v).unwrap().body.text(), "body-text");
 
-    // Focus Tag: Undo reverts the tag edit only.
+    // Focus Tag: Undo reverts the tag user edit (" extra") only, keeping the dirty square!
     {
         let view = mgr.view_mut(v).unwrap();
         view.set_zone(FocusZone::Tag);
     }
     let tag_full = mgr.view(v).unwrap().tag.field.text();
     assert!(mgr.execute(v, EditCommand::Undo));
-    assert_ne!(mgr.view(v).unwrap().tag.field.text(), tag_full);
+    let tag_after_undo = mgr.view(v).unwrap().tag.field.text();
+    assert_ne!(tag_after_undo, tag_full);
+    assert!(
+        !tag_after_undo.ends_with(" extra"),
+        "tag Undo must revert user edit ' extra', got: {tag_after_undo}"
+    );
+    assert!(
+        mgr.view(v).unwrap().tag.left().contains(DIRTY_SQUARE),
+        "tag Undo must not desync the dirty square while body is dirty"
+    );
     assert_eq!(mgr.view(v).unwrap().body.text(), "body-text", "body untouched");
 }
 
@@ -608,4 +619,363 @@ fn gap_text_vec_round_trip_and_stamp() {
         g.insert_str(0, &removed);
         assert_eq!(g.text(), *t);
     }
+}
+
+// ============================================================================
+// 9. Regressions: monotonic rev, save-sealing, gap footprint, tag dot/undo,
+//    empty Cut/Snarf, stable view IDs, font glyphs, and KlastEditActor wiring
+// ============================================================================
+
+#[test]
+fn save_undo_then_branching_edit_never_collides_with_saved_rev() {
+    let mut b = Buffer::file("/a.txt");
+    b.load_bytes(b"hello");
+    assert!(!b.is_dirty());
+
+    // Edit 1 -> Save
+    b.replace_range(5, 5, "!");
+    assert_eq!(b.text(), "hello!");
+    assert!(b.is_dirty());
+    b.mark_saved();
+    assert!(!b.is_dirty());
+
+    // Undo back to "hello" -> now dirty relative to saved "hello!"
+    assert!(b.undo());
+    assert_eq!(b.text(), "hello");
+    assert!(b.is_dirty());
+
+    // Branching Edit 2 ("hello?") MUST stay dirty (must never collide with saved_rev!)
+    b.replace_range(5, 5, "?");
+    assert_eq!(b.text(), "hello?");
+    assert!(
+        b.is_dirty(),
+        "branching edit after save+undo collided with saved_rev"
+    );
+
+    // Undoing Edit 2 back to "hello" is still dirty relative to saved "hello!"
+    assert!(b.undo());
+    assert_eq!(b.text(), "hello");
+    assert!(b.is_dirty());
+}
+
+#[test]
+fn save_seals_typing_group_so_post_save_typing_undoes_to_saved_state() {
+    let mut b = Buffer::file("/s.txt");
+    b.insert(0, "a");
+    b.insert(1, "b");
+    b.mark_saved();
+    assert!(!b.is_dirty());
+
+    // Consecutive typing right after save must start a fresh undo group.
+    b.insert(2, "c");
+    b.insert(3, "d");
+    assert_eq!(b.text(), "abcd");
+    assert!(b.is_dirty());
+
+    assert!(b.undo());
+    assert_eq!(b.text(), "ab");
+    assert!(
+        !b.is_dirty(),
+        "one undo after post-save typing must land cleanly on saved_rev"
+    );
+}
+
+#[test]
+fn gap_text_consumes_gap_without_bloating_on_cursor_jump() {
+    let mut g = super::GapText::from_text(&"x".repeat(10_000));
+    let initial_backing = g.backing_len();
+    assert!(initial_backing <= 10_000 + 128);
+
+    // Jump from end to byte 0 and type 10 single characters: must use the free gap
+    // without allocating ~10 KiB of extra gap bytes.
+    g.insert_str(0, "0");
+    let gap_after_first = g.gap_len();
+    for ch in "123456789".chars() {
+        let mut buf = [0u8; 4];
+        g.insert_str(0, ch.encode_utf8(&mut buf));
+    }
+    assert_eq!(g.gap_len() + 9, gap_after_first, "inserts must consume gap");
+    assert!(
+        g.backing_len() <= 10_010 + 128,
+        "cursor jump bloated backing vec to {}",
+        g.backing_len()
+    );
+
+    // Deleting a large 8 KiB span compacts retained idle gap capacity.
+    let _ = g.delete_range(100, 8_100);
+    assert!(
+        g.backing_len() <= 2_010 + 128,
+        "large delete retained excessive gap: {}",
+        g.backing_len()
+    );
+}
+
+#[test]
+fn tag_refresh_preserves_dot_and_tag_undo_redo_even_across_path_renames() {
+    let mut mgr = EditorManager::new();
+    let v = mgr.open_untitled();
+
+    // User appends " |sort" and " |trim" (two separate transactions via replace_range)
+    // and undoes " |trim" so Tag has a non-empty Redo stack, then selects "Put" in Tag.
+    {
+        let view = mgr.view_mut(v).unwrap();
+        let end1 = view.tag.field.len();
+        view.tag.field.replace_range(end1, end1, " |sort");
+        let end2 = view.tag.field.len();
+        view.tag.field.replace_range(end2, end2, " |trim");
+        assert!(view.tag.field.undo());
+        assert!(view.tag.field.can_redo());
+
+        let tag_txt = view.tag.field.text();
+        let put_start = tag_txt.find("Put").unwrap();
+        view.tag.field.set_dot(put_start, put_start + 3);
+    }
+
+    // Perform body Snarf, Paste, Undo, Redo (flipping dirty square) and verify Tag's
+    // selection ("Put") and Tag's redo stack survive completely intact!
+    mgr.snarf_mut().set("hello");
+    assert!(mgr.execute(v, EditCommand::Paste));
+    assert!(mgr.execute(v, EditCommand::Snarf));
+    assert!(mgr.execute(v, EditCommand::Undo));
+    assert!(mgr.execute(v, EditCommand::Redo));
+
+    {
+        let view = mgr.view(v).unwrap();
+        let (ds, de) = view.tag.field.dot();
+        assert_eq!(view.tag.field.text_range(ds, de), "Put");
+        assert!(view.tag.field.can_redo(), "body edits must not clear tag redo");
+    }
+
+    // Rename buffer from "New" (3B) to "/projects/demo.ks" (17B) and sync tag:
+    // "Put" selection and tag Redo/Undo right of '|' must shift and still work!
+    {
+        let view = mgr.view_mut(v).unwrap();
+        view.body.set_path(Some(String::from("/projects/demo.ks")));
+        view.sync_tag();
+        let (ds, de) = view.tag.field.dot();
+        assert_eq!(view.tag.field.text_range(ds, de), "Put");
+        assert!(view.tag.field.redo());
+        assert!(view.tag.field.text().ends_with(" |sort |trim"));
+        assert!(view.tag.field.undo());
+        assert!(view.tag.field.text().ends_with(" |sort"));
+        assert!(view.tag.field.undo());
+        assert!(!view.tag.field.text().ends_with(" |sort"));
+    }
+}
+
+#[test]
+fn empty_cut_snarf_and_noop_edits_preserve_snarf_and_clean_state() {
+    let mut mgr = EditorManager::new();
+    let v = mgr.open_file("/clean.txt");
+    mgr.view_mut(v).unwrap().body.load_bytes(b"hello");
+    mgr.snarf_mut().set("keep-me");
+
+    // Collapsed caret (2, 2): Snarf and Cut must leave snarf and clean state untouched.
+    mgr.view_mut(v).unwrap().body.collapse_dot(2);
+    assert!(mgr.execute(v, EditCommand::Snarf));
+    assert_eq!(mgr.snarf().get(), "keep-me");
+    assert!(!mgr.view(v).unwrap().body.is_dirty());
+
+    assert!(mgr.execute(v, EditCommand::Cut));
+    assert_eq!(mgr.snarf().get(), "keep-me");
+    assert!(!mgr.view(v).unwrap().body.is_dirty());
+
+    // Direct no-op TextField calls must not bump rev, dirty flag, or clear redo.
+    let b = &mut mgr.view_mut(v).unwrap().body;
+    let rev0 = b.rev();
+    b.insert(2, "");
+    assert_eq!(b.rev(), rev0);
+    assert_eq!(b.delete_range(2, 2), "");
+    assert_eq!(b.rev(), rev0);
+    b.replace_range(2, 2, "");
+    assert_eq!(b.rev(), rev0);
+    assert!(!b.is_dirty());
+}
+
+#[test]
+fn single_char_replace_newlines_and_non_adjacent_post_delete_do_not_mismerge() {
+    // 1. Single-char replace_range is atomic and does not merge into prior typing.
+    let mut f = TextField::new();
+    f.insert(0, "a");
+    f.insert(1, "b");
+    f.replace_range(1, 2, "Z");
+    assert_eq!(f.text(), "aZ");
+    assert!(f.undo());
+    assert_eq!(f.text(), "ab");
+    assert!(f.undo());
+    assert_eq!(f.text(), "");
+
+    // 2. Delete 'c' in "abcd" -> "abd", then insert '!' after 'd' (pos 3 != caret 2): separate steps.
+    let mut g = TextField::with_text("abcd");
+    g.delete_range(2, 3);
+    g.insert(3, "!");
+    assert_eq!(g.text(), "abd!");
+    assert!(g.undo());
+    assert_eq!(g.text(), "abd");
+    assert!(g.undo());
+    assert_eq!(g.text(), "abcd");
+
+    // 3. Newline splits typing groups across lines.
+    let mut h = TextField::new();
+    for ch in "hi\nyo".chars() {
+        let p = h.dot().1;
+        h.insert(p, &ch.to_string());
+    }
+    assert_eq!(h.text(), "hi\nyo");
+    assert!(h.undo());
+    assert_eq!(h.text(), "hi\n");
+    assert!(h.undo());
+    assert_eq!(h.text(), "hi");
+    assert!(h.undo());
+    assert_eq!(h.text(), "");
+}
+
+#[test]
+fn editor_manager_close_keeps_remaining_view_ids_stable() {
+    let mut mgr = EditorManager::new();
+    let v0 = mgr.open_file("/a.txt");
+    let v1 = mgr.open_file("/b.txt");
+    let v2 = mgr.open_file("/c.txt");
+
+    assert!(mgr.close(v0).is_some());
+    assert!(mgr.view(v0).is_none());
+    assert_eq!(mgr.view(v1).unwrap().body.path(), Some("/b.txt"));
+    assert_eq!(mgr.view(v2).unwrap().body.path(), Some("/c.txt"));
+
+    let v3 = mgr.open_file("/d.txt");
+    assert_ne!(v3, v0);
+    assert_ne!(v3, v1);
+    assert_ne!(v3, v2);
+    assert_eq!(mgr.view(v3).unwrap().body.path(), Some("/d.txt"));
+}
+
+#[test]
+fn working_dir_and_gfx_font_cover_clean_and_dirty_squares() {
+    let mut tag = TagBar::for_buffer("/foo/bar.txt", BufferKind::File, false);
+    // Insert text without whitespace directly after the square indicator: must not leak '□'.
+    let sq_end = "/foo/bar.txt".len() + CLEAN_SQUARE.len_utf8();
+    tag.field.insert(sq_end, "/bogus/tail");
+    assert_eq!(tag.working_dir().as_deref(), Some("/foo/"));
+
+    let q_glyph = klastos_gfx::glyph_8x16('?');
+    let clean_glyph = klastos_gfx::glyph_8x16(CLEAN_SQUARE);
+    let dirty_glyph = klastos_gfx::glyph_8x16(DIRTY_SQUARE);
+    assert_ne!(clean_glyph, q_glyph, "CLEAN_SQUARE must not render as '?'");
+    assert_ne!(dirty_glyph, q_glyph, "DIRTY_SQUARE must not render as '?'");
+    assert_ne!(clean_glyph, dirty_glyph, "clean and dirty squares must be distinct");
+}
+
+#[test]
+fn klastedit_actor_wires_buffer_undo_redo_and_snarf_end_to_end() {
+    use alloc::boxed::Box;
+    use klastos_hal::ClockSource;
+    use klastos_hal::UartDevice;
+    use klastos_hal::error::{HalError, WouldBlock};
+    use klastos_kernel::{Actor, Context, Message, Scheduler, StorageCmd, StorageEvent};
+    use crate::editor::{EDITOR_ACTOR_NAME, KlastEditActor};
+    use crate::storage::STORAGE_ACTOR_NAME;
+
+    struct DummyClock(u64);
+    impl ClockSource for DummyClock {
+        fn frequency_hz(&self) -> u64 {
+            1_000_000
+        }
+        fn now_ticks(&self) -> u64 {
+            self.0
+        }
+    }
+
+    struct NullUart;
+    impl UartDevice for NullUart {
+        fn init(&mut self) -> Result<(), HalError> {
+            Ok(())
+        }
+        fn try_read_byte(&mut self) -> Option<u8> {
+            None
+        }
+        fn try_write_byte(&mut self, _byte: u8) -> Result<(), WouldBlock> {
+            Ok(())
+        }
+        fn flush(&mut self) {}
+    }
+
+    struct MemStorage {
+        data: Vec<u8>,
+    }
+    impl Actor for MemStorage {
+        fn name(&self) -> &'static str {
+            STORAGE_ACTOR_NAME
+        }
+        fn handle(&mut self, msg: Message, ctx: &mut Context<'_>) {
+            if let Message::StorageRequest { reply_to, cmd } = msg {
+                match cmd {
+                    StorageCmd::ReadFile { path } => {
+                        let _ = ctx.send(
+                            reply_to,
+                            Message::StorageResponse(StorageEvent::FileData {
+                                path,
+                                data: self.data.clone(),
+                            }),
+                        );
+                    }
+                    StorageCmd::WriteFile { data, .. } => {
+                        self.data = data;
+                        let _ = ctx.send(
+                            reply_to,
+                            Message::StorageResponse(StorageEvent::Ok {
+                                message: String::from("ok"),
+                            }),
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    let mut sched = Scheduler::new();
+    let mut uart = NullUart;
+    let mut clock = DummyClock(1_000);
+    let _storage_id = sched.spawn(Box::new(MemStorage {
+        data: b"beta\nalpha\n".to_vec(),
+    }));
+    let ed_id = sched.spawn(Box::new(KlastEditActor::new(String::from("/demo.ks"))));
+    sched.subscribe_ticks(ed_id);
+    sched.run_until_quiescent(&clock, 32);
+
+    // Enter Insert mode (`i`), type "123", press Esc (>40ms tick),
+    // then `yy`, `p` (paste line), `:exec sort\r`!
+    for &b in b"i123" {
+        let _ = sched.post(ed_id, Message::SerialRx(b));
+    }
+    let _ = sched.post(ed_id, Message::SerialRx(0x1B));
+    sched.run_until_quiescent(&clock, 32);
+    clock.0 += 60_000;
+    let _ = sched.poll_io_and_step(&mut uart, &clock, ed_id, None);
+
+    for &b in b"yyp:exec sort\r" {
+        let _ = sched.post(ed_id, Message::SerialRx(b));
+    }
+    sched.run_until_quiescent(&clock, 64);
+
+    // Undo 1 step (undoes `:exec sort`), Redo (`U`), then Undo all 3 steps
+    // (sort -> paste -> "123") back to saved_rev so `:q\r` exits cleanly without warning!
+    let _ = sched.post(ed_id, Message::SerialRx(b'u'));
+    let _ = sched.post(ed_id, Message::SerialRx(b'U'));
+    for _ in 0..3 {
+        let _ = sched.post(ed_id, Message::SerialRx(b'u'));
+    }
+    for &b in b":q\r" {
+        let _ = sched.post(ed_id, Message::SerialRx(b));
+    }
+    sched.run_until_quiescent(&clock, 64);
+    assert!(
+        sched.lookup_by_name(EDITOR_ACTOR_NAME).is_none(),
+        "undoing all edits back to saved_rev must clear dirty state so :q exits cleanly"
+    );
+
+    let direct = KlastEditActor::new(String::from("/unit.ks"));
+    assert_eq!(direct.buffer().path(), Some("/unit.ks"));
+    assert!(!direct.buffer().is_dirty());
+    assert!(direct.snarf().is_empty());
 }

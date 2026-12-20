@@ -117,20 +117,25 @@ impl EditView {
     }
 
     /// Runs `cmd` on the focused zone, using the shared `snarf` clipboard
-    /// (`REQ-CMD-02`). After a body edit the tag left side is re-synced (dirty square).
+    /// (`REQ-CMD-02`). Empty selections on `Cut`/`Snarf` leave `snarf` untouched;
+    /// after a mutating body command the tag left side is re-synced (dirty square).
     pub fn execute(&mut self, cmd: EditCommand, snarf: &mut SnarfBuffer) {
         match cmd {
             EditCommand::Cut => {
                 let f = self.active_field_mut();
                 let (s, e) = f.dot();
-                let removed = f.delete_range(s, e);
-                snarf.set(&removed);
+                if s < e {
+                    let removed = f.delete_range(s, e);
+                    snarf.set(&removed);
+                }
             }
             EditCommand::Snarf => {
-                let f = self.active_field_mut();
+                let f = self.active_field();
                 let (s, e) = f.dot();
-                let text = f.text_range(s, e);
-                snarf.set(&text);
+                if s < e {
+                    let text = f.text_range(s, e);
+                    snarf.set(&text);
+                }
             }
             EditCommand::Paste => {
                 let text = snarf.get();
@@ -145,7 +150,7 @@ impl EditView {
                 self.active_field_mut().redo();
             }
         }
-        if self.active_zone == FocusZone::Body {
+        if self.active_zone == FocusZone::Body && !matches!(cmd, EditCommand::Snarf) {
             self.sync_tag();
         }
     }
@@ -153,12 +158,14 @@ impl EditView {
 
 /// Editor manager: owns the global [`SnarfBuffer`] and all open [`EditView`]s, so
 /// `Cut`/`Snarf`/`Paste` work seamlessly across every open `KlastEdit` window and
-/// between `Tag` and `Body` zones. Pure model — the actor layer maps view indices to
-/// `klastos_kernel::WindowId`s.
+/// between `Tag` and `Body` zones. View IDs returned by [`EditorManager::open`] are
+/// monotonically assigned stable handles that remain valid when other views close;
+/// the actor layer maps those IDs to `klastos_kernel::WindowId`s.
 #[derive(Debug, Default)]
 pub struct EditorManager {
     snarf: SnarfBuffer,
-    views: Vec<EditView>,
+    views: Vec<(usize, EditView)>,
+    next_id: usize,
 }
 
 impl EditorManager {
@@ -187,58 +194,62 @@ impl EditorManager {
         self.views.is_empty()
     }
 
-    /// Opens a view for `body` and returns its index.
-    pub fn open(&mut self, body: Buffer) -> usize {
-        self.views.push(EditView::new(body));
-        self.views.len() - 1
+    /// Iterates over all open `(view_id, &EditView)` pairs in open order.
+    pub fn views(&self) -> impl Iterator<Item = (usize, &EditView)> {
+        self.views.iter().map(|(id, v)| (*id, v))
     }
 
-    /// Opens a file buffer for `path`; returns the view index.
+    /// Opens a view for `body` and returns its stable view ID.
+    pub fn open(&mut self, body: Buffer) -> usize {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.views.push((id, EditView::new(body)));
+        id
+    }
+
+    /// Opens a file buffer for `path`; returns its stable view ID.
     pub fn open_file(&mut self, path: &str) -> usize {
         self.open(Buffer::file(path))
     }
 
-    /// Opens an untitled `New` buffer; returns the view index.
+    /// Opens an untitled `New` buffer; returns its stable view ID.
     pub fn open_untitled(&mut self) -> usize {
         self.open(Buffer::untitled())
     }
 
-    /// Opens a directory-listing buffer for `path`; returns the view index.
+    /// Opens a directory-listing buffer for `path`; returns its stable view ID.
     pub fn open_directory(&mut self, path: &str) -> usize {
         self.open(Buffer::directory(path))
     }
 
-    /// Opens the `+Errors` buffer for directory `dir`; returns the view index.
+    /// Opens the `+Errors` buffer for directory `dir`; returns its stable view ID.
     pub fn open_errors(&mut self, dir: &str) -> usize {
         self.open(Buffer::errors(dir))
     }
 
-    /// Immutable access to view `idx`.
-    pub fn view(&self, idx: usize) -> Option<&EditView> {
-        self.views.get(idx)
+    /// Immutable access to view `id`.
+    pub fn view(&self, id: usize) -> Option<&EditView> {
+        self.views.iter().find(|(i, _)| *i == id).map(|(_, v)| v)
     }
 
-    /// Mutable access to view `idx`.
-    pub fn view_mut(&mut self, idx: usize) -> Option<&mut EditView> {
-        self.views.get_mut(idx)
+    /// Mutable access to view `id`.
+    pub fn view_mut(&mut self, id: usize) -> Option<&mut EditView> {
+        self.views.iter_mut().find(|(i, _)| *i == id).map(|(_, v)| v)
     }
 
-    /// Runs `cmd` on view `idx` using the manager's global snarf buffer.
-    /// Returns `false` when `idx` is out of range.
-    pub fn execute(&mut self, idx: usize, cmd: EditCommand) -> bool {
-        let Some(view) = self.views.get_mut(idx) else {
+    /// Runs `cmd` on view `id` using the manager's global snarf buffer.
+    /// Returns `false` when `id` does not match an open view.
+    pub fn execute(&mut self, id: usize, cmd: EditCommand) -> bool {
+        let Some((_, view)) = self.views.iter_mut().find(|(i, _)| *i == id) else {
             return false;
         };
         view.execute(cmd, &mut self.snarf);
         true
     }
 
-    /// Closes (removes) view `idx`, returning it.
-    pub fn close(&mut self, idx: usize) -> Option<EditView> {
-        if idx < self.views.len() {
-            Some(self.views.remove(idx))
-        } else {
-            None
-        }
+    /// Closes (removes) view `id` without invalidating other open view IDs.
+    pub fn close(&mut self, id: usize) -> Option<EditView> {
+        let pos = self.views.iter().position(|(i, _)| *i == id)?;
+        Some(self.views.remove(pos).1)
     }
 }

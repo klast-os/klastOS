@@ -8,11 +8,16 @@
 //! reads and writes files exclusively via typed [`StorageCmd`] messages to
 //! [`crate::storage::StorageActor`], and supports:
 //! - **Normal Mode:** `h`/`j`/`k`/`l` & arrow navigation, `0`/`$`, `gg`/`G`, `i` (insert),
-//!   `a` (append), `o`/`O` (open new line), `x` (delete char), `dd` (delete line),
-//!   `Tab` (focus Acme tag bar), and `:` (Ex/Acme command prompt).
+//!   `a` (append), `o`/`O` (open new line), `x` (cut char), `dd` (cut line), `yy` (snarf line),
+//!   `p` (paste snarf buffer), `u` (undo), `U`/`Ctrl+Y` (redo), `Tab` (focus Acme tag bar),
+//!   and `:` (Ex/Acme command prompt).
 //! - **Insert Mode:** direct character insertion, `Enter`, `Backspace`, `Esc` -> Normal Mode.
 //! - **Plan 9 Acme Tag Bar:** top bar displaying `[ Save | Reload | Exec | Close ]`, file path,
 //!   and dirty indicator (`*`), invocable via `Tab` + `Enter`, `Ctrl+S`/`R`/`E`/`Q`, or `:w`/`:q`.
+//! - **Core Editing Engine (`crate::klastedit`):** delegates UTF-8 gap-buffer storage,
+//!   lossy non-UTF-8 loading, monotonic `rev`/`saved_rev` dirty tracking, FNV-1a `disk_stamp`
+//!   external-change detection, transactional undo/redo, and `SnarfBuffer` clipboard operations
+//!   to the pure `#![no_std]` [`crate::klastedit`] module.
 
 use alloc::format;
 use alloc::string::String;
@@ -26,6 +31,7 @@ use klastos_kernel::{
 
 use crate::ai::{AI_ACTOR_NAME, CODE_MODEL_PATH};
 use crate::compositor::COMPOSITOR_ACTOR_NAME;
+use crate::klastedit::{Buffer, SnarfBuffer};
 use crate::storage::STORAGE_ACTOR_NAME;
 
 /// Canonical actor name reported by [`KlastEditActor`] in `ps` and `top`.
@@ -116,19 +122,24 @@ enum PendingIo {
     Save { close_after: bool },
 }
 
-/// Modal text editor actor (`KlastEdit`) with Plan 9 Acme-inspired tag bar.
+/// Modal text editor actor (`KlastEdit`) with Plan 9 Acme-inspired tag bar,
+/// backed by the pure `#![no_std]` [`crate::klastedit`] editing core.
 pub struct KlastEditActor {
     path: String,
+    buf: Buffer,
+    snarf: SnarfBuffer,
     lines: Vec<String>,
+    lines_rev: Option<u64>,
+    last_saved_bytes: Vec<u8>,
     cursor_row: usize,
     cursor_col: usize,
     scroll_row: usize,
     scroll_col: usize,
-    dirty: bool,
     close_warned_dirty: bool,
     mode: EditorMode,
     tag_idx: usize,
     pending_d: bool,
+    pending_y: bool,
     pending_g: bool,
     cmd_buf: String,
     status_msg: String,
@@ -149,18 +160,24 @@ impl KlastEditActor {
     /// Creates a new [`KlastEditActor`] bound to canonical FAT32 `path`.
     pub fn new(path: String) -> Self {
         let status_msg = format!("Loading '{path}' from StorageActor...");
+        let buf = Buffer::file(&path);
+        let rev = buf.rev();
         Self {
             path,
+            buf,
+            snarf: SnarfBuffer::new(),
             lines: vec![String::new()],
+            lines_rev: Some(rev),
+            last_saved_bytes: Vec::new(),
             cursor_row: 0,
             cursor_col: 0,
             scroll_row: 0,
             scroll_col: 0,
-            dirty: false,
             close_warned_dirty: false,
             mode: EditorMode::Normal,
             tag_idx: 0,
             pending_d: false,
+            pending_y: false,
             pending_g: false,
             cmd_buf: String::with_capacity(64),
             status_msg,
@@ -178,8 +195,22 @@ impl KlastEditActor {
         }
     }
 
+    /// Read-only access to the backing [`Buffer`] model.
+    pub fn buffer(&self) -> &Buffer {
+        &self.buf
+    }
+
+    /// Read-only access to the editor's [`SnarfBuffer`] clipboard.
+    pub fn snarf(&self) -> &SnarfBuffer {
+        &self.snarf
+    }
+
+    fn is_dirty(&self) -> bool {
+        self.buf.is_dirty()
+    }
+
     fn window_title(&self) -> String {
-        if self.dirty {
+        if self.is_dirty() {
             format!("KlastEdit — {} *", self.path)
         } else {
             format!("KlastEdit — {}", self.path)
@@ -200,14 +231,79 @@ impl KlastEditActor {
         }
     }
 
-    fn mark_dirty(&mut self, ctx: &mut Context<'_>) {
-        let was_dirty = self.dirty;
-        self.dirty = true;
+    fn refresh_lines_cache(&mut self) {
+        let rev = self.buf.rev();
+        if self.lines_rev == Some(rev) && !self.lines.is_empty() {
+            return;
+        }
+        let full = self.buf.text();
+        self.lines.clear();
+        self.lines.extend(full.split('\n').map(String::from));
+        if self.lines.is_empty() {
+            self.lines.push(String::new());
+        }
+        self.lines_rev = Some(rev);
+    }
+
+    fn invalidate_and_refresh_lines(&mut self) {
+        self.lines_rev = None;
+        self.refresh_lines_cache();
+    }
+
+    fn sync_after_edit(&mut self, was_dirty: bool, ctx: &mut Context<'_>) {
+        self.refresh_lines_cache();
         self.close_warned_dirty = false;
         self.gui_dirty = true;
-        if !was_dirty {
+        if self.is_dirty() != was_dirty {
             self.sync_window_title(ctx);
         }
+    }
+
+    fn line_byte_range(&self, row: usize) -> (usize, usize) {
+        let r = row.min(self.lines.len().saturating_sub(1));
+        let start: usize = self.lines[..r].iter().map(|l| l.len() + 1).sum();
+        let end = start + self.lines.get(r).map_or(0, String::len);
+        (start, end)
+    }
+
+    fn row_col_to_byte(&self, row: usize, col: usize) -> usize {
+        let r = row.min(self.lines.len().saturating_sub(1));
+        let (start, _) = self.line_byte_range(r);
+        let in_line = self
+            .lines
+            .get(r)
+            .map_or(0, |line| Self::char_to_byte_idx(line, col));
+        start + in_line
+    }
+
+    fn byte_to_row_col(&self, byte_off: usize) -> (usize, usize) {
+        let mut rem = byte_off.min(self.buf.len());
+        for (r, line) in self.lines.iter().enumerate() {
+            if rem <= line.len() {
+                let mut safe_b = rem;
+                while safe_b > 0 && !line.is_char_boundary(safe_b) {
+                    safe_b -= 1;
+                }
+                return (r, line[..safe_b].chars().count());
+            }
+            rem -= line.len() + 1;
+        }
+        let last = self.lines.len().saturating_sub(1);
+        (last, self.lines.get(last).map_or(0, |l| Self::char_len(l)))
+    }
+
+    fn normalize_loaded_bytes(bytes: &[u8]) -> String {
+        let lossy = String::from_utf8_lossy(bytes);
+        let mut norm = String::with_capacity(lossy.len());
+        for ch in lossy.chars() {
+            if ch != '\r' {
+                norm.push(ch);
+            }
+        }
+        if norm.ends_with('\n') {
+            norm.pop();
+        }
+        norm
     }
 
     fn char_len(s: &str) -> usize {
@@ -305,20 +401,15 @@ impl KlastEditActor {
         if let Some(new_p) = target_path
             && !new_p.is_empty()
         {
-            self.path = new_p;
+            self.path = new_p.clone();
+            self.buf.set_path(Some(new_p));
         }
 
-        let total_cap: usize = self.lines.iter().map(|l| l.len() + 1).sum();
-        let mut serialized = String::with_capacity(total_cap);
-        for (i, line) in self.lines.iter().enumerate() {
-            if i > 0 {
-                serialized.push('\n');
-            }
-            serialized.push_str(line);
+        let mut serialized = self.buf.to_bytes();
+        if !serialized.is_empty() && !serialized.ends_with(b"\n") {
+            serialized.push(b'\n');
         }
-        if !serialized.is_empty() && !serialized.ends_with('\n') {
-            serialized.push('\n');
-        }
+        self.last_saved_bytes = serialized.clone();
 
         self.pending_io = PendingIo::Save { close_after };
         self.status_msg = format!("Saving '{}'...", self.path);
@@ -330,7 +421,7 @@ impl KlastEditActor {
                 reply_to: ctx.self_id(),
                 cmd: StorageCmd::WriteFile {
                     path: self.path.clone(),
-                    data: serialized.into_bytes(),
+                    data: serialized,
                     append: false,
                 },
             },
@@ -383,7 +474,7 @@ impl KlastEditActor {
                 self.run_exec_verb(&cmd_owned, ctx);
             }
             TagAction::Close => {
-                if self.dirty && !force && !self.close_warned_dirty {
+                if self.is_dirty() && !force && !self.close_warned_dirty {
                     self.close_warned_dirty = true;
                     self.status_msg = String::from(
                         "Unsaved changes! Press Close again, :q! to discard, or :wq to save",
@@ -396,51 +487,181 @@ impl KlastEditActor {
         }
     }
 
+    fn perform_undo(&mut self, ctx: &mut Context<'_>) {
+        let was_dirty = self.is_dirty();
+        if self.buf.undo() {
+            self.refresh_lines_cache();
+            let (r, c) = self.byte_to_row_col(self.buf.dot().0);
+            self.cursor_row = r;
+            self.cursor_col = c;
+            self.clamp_cursor();
+            self.ensure_cursor_visible();
+            self.sync_after_edit(was_dirty, ctx);
+            self.status_msg = format!(
+                "Undo -> rev {}{}",
+                self.buf.rev(),
+                if self.is_dirty() { "" } else { " (clean)" }
+            );
+        } else {
+            self.status_msg = String::from("Already at oldest change");
+            self.gui_dirty = true;
+        }
+    }
+
+    fn perform_redo(&mut self, ctx: &mut Context<'_>) {
+        let was_dirty = self.is_dirty();
+        if self.buf.redo() {
+            self.refresh_lines_cache();
+            let (r, c) = self.byte_to_row_col(self.buf.dot().0);
+            self.cursor_row = r;
+            self.cursor_col = c;
+            self.clamp_cursor();
+            self.ensure_cursor_visible();
+            self.sync_after_edit(was_dirty, ctx);
+            self.status_msg = format!(
+                "Redo -> rev {}{}",
+                self.buf.rev(),
+                if self.is_dirty() { "" } else { " (clean)" }
+            );
+        } else {
+            self.status_msg = String::from("Already at newest change");
+            self.gui_dirty = true;
+        }
+    }
+
+    fn snarf_current_line(&mut self) {
+        let line = self
+            .lines
+            .get(self.cursor_row)
+            .cloned()
+            .unwrap_or_default();
+        self.snarf.set(&format!("{line}\n"));
+        self.status_msg = format!("Snarfed 1 line ({}B)", line.len());
+        self.gui_dirty = true;
+    }
+
+    fn paste_snarf(&mut self, ctx: &mut Context<'_>) {
+        if self.snarf.is_empty() {
+            self.status_msg = String::from("Snarf buffer is empty");
+            self.gui_dirty = true;
+            return;
+        }
+        let clip = String::from(self.snarf.get());
+        let was_dirty = self.is_dirty();
+        let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+        self.buf.collapse_dot(cur_b);
+        if clip.ends_with('\n') {
+            let (_, line_end) = self.line_byte_range(self.cursor_row);
+            let trimmed = clip.trim_end_matches('\n');
+            let to_insert = format!("\n{trimmed}");
+            self.buf.replace_range(line_end, line_end, &to_insert);
+            self.sync_after_edit(was_dirty, ctx);
+            self.cursor_row = (self.cursor_row + 1).min(self.lines.len().saturating_sub(1));
+            self.cursor_col = 0;
+        } else {
+            let line_len = self.current_line_len();
+            let ins_col = if line_len == 0 {
+                0
+            } else {
+                (self.cursor_col + 1).min(line_len)
+            };
+            let ins_b = self.row_col_to_byte(self.cursor_row, ins_col);
+            self.buf.replace_range(ins_b, ins_b, &clip);
+            self.sync_after_edit(was_dirty, ctx);
+            let (r, c) = self.byte_to_row_col(ins_b + clip.len());
+            self.cursor_row = r;
+            self.cursor_col = c.saturating_sub(1);
+        }
+        self.clamp_cursor();
+        self.ensure_cursor_visible();
+        self.status_msg = format!("Pasted {}B from snarf buffer", clip.len());
+    }
+
     fn run_exec_verb(&mut self, verb: &str, ctx: &mut Context<'_>) {
         match verb.trim() {
             "" | "wc" | "stats" => {
                 let line_count = self.lines.len();
                 let mut words = 0usize;
-                let mut bytes = 0usize;
                 for l in &self.lines {
                     words += l.split_whitespace().count();
-                    bytes += l.len() + 1;
                 }
+                let bytes = if self.buf.is_empty() {
+                    0
+                } else {
+                    self.buf.len() + 1
+                };
                 self.status_msg =
                     format!("Exec wc: {line_count} lines, {words} words, {bytes} bytes");
                 self.gui_dirty = true;
             }
             "sort" => {
-                self.lines.sort();
-                self.mark_dirty(ctx);
+                let mut sorted = self.lines.clone();
+                sorted.sort();
+                let joined = sorted.join("\n");
+                if joined != self.buf.text() {
+                    let was_dirty = self.is_dirty();
+                    let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                    self.buf.collapse_dot(cur_b);
+                    let len = self.buf.len();
+                    self.buf.replace_range(0, len, &joined);
+                    self.sync_after_edit(was_dirty, ctx);
+                    self.clamp_cursor();
+                }
                 self.status_msg = format!("Exec sort: sorted {} lines", self.lines.len());
+                self.gui_dirty = true;
             }
             "trim" => {
-                for l in &mut self.lines {
-                    let trimmed_len = l.trim_end().len();
-                    l.truncate(trimmed_len);
+                let trimmed_lines: Vec<&str> = self.lines.iter().map(|l| l.trim_end()).collect();
+                let joined = trimmed_lines.join("\n");
+                if joined != self.buf.text() {
+                    let was_dirty = self.is_dirty();
+                    let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                    self.buf.collapse_dot(cur_b);
+                    let len = self.buf.len();
+                    self.buf.replace_range(0, len, &joined);
+                    self.sync_after_edit(was_dirty, ctx);
+                    self.clamp_cursor();
                 }
-                self.clamp_cursor();
-                self.mark_dirty(ctx);
                 self.status_msg = String::from("Exec trim: stripped trailing whitespace");
+                self.gui_dirty = true;
             }
             "upper" => {
-                if let Some(l) = self.lines.get_mut(self.cursor_row) {
-                    *l = l.to_uppercase();
-                    self.mark_dirty(ctx);
+                if let Some(cur) = self.lines.get(self.cursor_row) {
+                    let up = cur.to_uppercase();
+                    if up != *cur {
+                        let was_dirty = self.is_dirty();
+                        let (start, end) = self.line_byte_range(self.cursor_row);
+                        let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                        self.buf.collapse_dot(cur_b);
+                        self.buf.replace_range(start, end, &up);
+                        self.sync_after_edit(was_dirty, ctx);
+                        self.clamp_cursor();
+                    }
                     self.status_msg = String::from("Exec upper: uppercased current line");
+                    self.gui_dirty = true;
                 }
             }
             "lower" => {
-                if let Some(l) = self.lines.get_mut(self.cursor_row) {
-                    *l = l.to_lowercase();
-                    self.mark_dirty(ctx);
+                if let Some(cur) = self.lines.get(self.cursor_row) {
+                    let lo = cur.to_lowercase();
+                    if lo != *cur {
+                        let was_dirty = self.is_dirty();
+                        let (start, end) = self.line_byte_range(self.cursor_row);
+                        let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                        self.buf.collapse_dot(cur_b);
+                        self.buf.replace_range(start, end, &lo);
+                        self.sync_after_edit(was_dirty, ctx);
+                        self.clamp_cursor();
+                    }
                     self.status_msg = String::from("Exec lower: lowercased current line");
+                    self.gui_dirty = true;
                 }
             }
-            "save" => self.request_save_file(None, false, ctx),
-            "reload" => self.request_read_file(true, ctx),
-            "close" => self.execute_tag_action(TagAction::Close, false, ctx),
+            "undo" | "Undo" => self.perform_undo(ctx),
+            "redo" | "Redo" => self.perform_redo(ctx),
+            "save" | "put" | "Put" => self.request_save_file(None, false, ctx),
+            "reload" | "get" | "Get" => self.request_read_file(true, ctx),
+            "close" | "del" | "Del" => self.execute_tag_action(TagAction::Close, false, ctx),
             "ai" | "complete" => self.trigger_ai_completion(ctx),
             "wm toggle" | "toggle" => {
                 if let Some(comp_id) = ctx.lookup_actor(COMPOSITOR_ACTOR_NAME) {
@@ -486,7 +707,7 @@ impl KlastEditActor {
         };
 
         match verb {
-            "w" | "write" | "save" | "Save" => {
+            "w" | "write" | "save" | "Save" | "put" | "Put" => {
                 let target = if rest.is_empty() {
                     None
                 } else if rest.starts_with('/') {
@@ -506,14 +727,26 @@ impl KlastEditActor {
                 };
                 self.request_save_file(target, true, ctx);
             }
-            "q" | "close" | "Close" => {
+            "q" | "close" | "Close" | "del" | "Del" => {
                 self.execute_tag_action(TagAction::Close, false, ctx);
             }
             "q!" => {
                 self.execute_tag_action(TagAction::Close, true, ctx);
             }
-            "e!" | "reload" | "Reload" => {
+            "e!" | "reload" | "Reload" | "get" | "Get" => {
                 self.execute_tag_action(TagAction::Reload, true, ctx);
+            }
+            "u" | "undo" | "Undo" => {
+                self.perform_undo(ctx);
+            }
+            "redo" | "Redo" => {
+                self.perform_redo(ctx);
+            }
+            "y" | "yank" | "snarf" | "Snarf" => {
+                self.snarf_current_line();
+            }
+            "paste" | "Paste" => {
+                self.paste_snarf(ctx);
             }
             "exec" | "Exec" => {
                 self.run_exec_verb(rest, ctx);
@@ -537,6 +770,7 @@ impl KlastEditActor {
             }
             match self.mode {
                 EditorMode::Insert => {
+                    self.buf.seal_undo_group();
                     self.mode = EditorMode::Normal;
                     self.cursor_col = self.cursor_col.saturating_sub(1);
                     self.clamp_cursor();
@@ -549,6 +783,7 @@ impl KlastEditActor {
                 }
                 EditorMode::Normal => {
                     self.pending_d = false;
+                    self.pending_y = false;
                     self.pending_g = false;
                 }
             }
@@ -702,6 +937,14 @@ impl KlastEditActor {
                 self.execute_tag_action(TagAction::Close, false, ctx);
                 return;
             }
+            0x1A if self.mode == EditorMode::Normal || self.mode == EditorMode::Insert => {
+                self.perform_undo(ctx);
+                return;
+            }
+            0x19 if self.mode == EditorMode::Normal || self.mode == EditorMode::Insert => {
+                self.perform_redo(ctx);
+                return;
+            }
             _ => {}
         }
 
@@ -720,13 +963,17 @@ impl KlastEditActor {
             return;
         }
         let col = self.cursor_col.min(len - 1);
-        let line = &mut self.lines[self.cursor_row];
-        let start_b = Self::char_to_byte_idx(line, col);
-        let end_b = Self::char_to_byte_idx(line, col + 1);
-        line.replace_range(start_b..end_b, "");
+        let start_b = self.row_col_to_byte(self.cursor_row, col);
+        let end_b = self.row_col_to_byte(self.cursor_row, col + 1);
+        let was_dirty = self.is_dirty();
+        self.buf.collapse_dot(start_b);
+        let removed = self.buf.delete_range(start_b, end_b);
+        if !removed.is_empty() {
+            self.snarf.set(&removed);
+        }
+        self.sync_after_edit(was_dirty, ctx);
         self.clamp_cursor();
         self.ensure_cursor_visible();
-        self.mark_dirty(ctx);
     }
 
     /// Builds up to ~160 bytes of preceding editor context ending at `(cursor_row, cursor_col)`
@@ -823,51 +1070,66 @@ impl KlastEditActor {
     }
 
     fn insert_text_at_cursor(&mut self, text: &str, ctx: &mut Context<'_>) {
-        let mut changed = false;
+        let mut clean = String::with_capacity(text.len());
         for ch in text.chars() {
-            match ch {
-                '\r' => {}
-                '\n' => {
-                    let b_idx =
-                        Self::char_to_byte_idx(&self.lines[self.cursor_row], self.cursor_col);
-                    let tail = self.lines[self.cursor_row].split_off(b_idx);
-                    self.lines.insert(self.cursor_row + 1, tail);
-                    self.cursor_row += 1;
-                    self.cursor_col = 0;
-                    changed = true;
-                }
-                c if c >= ' ' => {
-                    let line = &mut self.lines[self.cursor_row];
-                    let b_idx = Self::char_to_byte_idx(line, self.cursor_col);
-                    line.insert(b_idx, c);
-                    self.cursor_col += 1;
-                    changed = true;
-                }
-                _ => {}
+            if ch == '\n' || ch >= ' ' {
+                clean.push(ch);
             }
         }
-        if changed {
-            self.ensure_cursor_visible();
-            self.mark_dirty(ctx);
+        if clean.is_empty() {
+            return;
         }
+        let was_dirty = self.is_dirty();
+        let pos = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+        self.buf.collapse_dot(pos);
+        self.buf.insert(pos, &clean);
+        self.sync_after_edit(was_dirty, ctx);
+        let (r, c) = self.byte_to_row_col(pos + clean.len());
+        self.cursor_row = r;
+        self.cursor_col = c;
+        self.ensure_cursor_visible();
     }
 
     fn handle_normal_byte(&mut self, byte: u8, ctx: &mut Context<'_>) {
+        if self.pending_y {
+            self.pending_y = false;
+            if byte == b'y' {
+                self.snarf_current_line();
+                return;
+            }
+            self.status_msg.clear();
+            self.gui_dirty = true;
+        }
+
         if self.pending_d {
             self.pending_d = false;
             if byte == b'd' {
+                let was_dirty = self.is_dirty();
+                let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(cur_b);
                 if self.lines.len() <= 1 {
-                    if !self.lines[0].is_empty() {
-                        self.lines[0].clear();
+                    let len = self.buf.len();
+                    if len > 0 {
+                        let removed = self.buf.delete_range(0, len);
+                        self.snarf.set(&format!("{removed}\n"));
+                        self.buf.seal_undo_group();
                         self.cursor_col = 0;
-                        self.mark_dirty(ctx);
+                        self.sync_after_edit(was_dirty, ctx);
                         self.status_msg = String::from("1 line cleared");
                     }
                 } else {
-                    self.lines.remove(self.cursor_row);
+                    let line_text = self.lines[self.cursor_row].clone();
+                    let (start, end) = self.line_byte_range(self.cursor_row);
+                    if self.cursor_row + 1 < self.lines.len() {
+                        self.buf.delete_range(start, end + 1);
+                    } else {
+                        self.buf.delete_range(start - 1, end);
+                    }
+                    self.snarf.set(&format!("{line_text}\n"));
+                    self.buf.seal_undo_group();
+                    self.sync_after_edit(was_dirty, ctx);
                     self.clamp_cursor();
                     self.ensure_cursor_visible();
-                    self.mark_dirty(ctx);
                     self.status_msg = String::from("1 line deleted");
                 }
                 self.gui_dirty = true;
@@ -942,21 +1204,28 @@ impl KlastEditActor {
                 self.gui_dirty = true;
             }
             b'o' => {
-                let insert_at = (self.cursor_row + 1).min(self.lines.len());
-                self.lines.insert(insert_at, String::new());
-                self.cursor_row = insert_at;
+                let was_dirty = self.is_dirty();
+                let (_, end) = self.line_byte_range(self.cursor_row);
+                let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(cur_b);
+                self.buf.insert(end, "\n");
+                self.sync_after_edit(was_dirty, ctx);
+                self.cursor_row = (self.cursor_row + 1).min(self.lines.len().saturating_sub(1));
                 self.cursor_col = 0;
                 self.mode = EditorMode::Insert;
                 self.ensure_cursor_visible();
-                self.mark_dirty(ctx);
                 self.status_msg = String::from("-- INSERT --");
             }
             b'O' => {
-                self.lines.insert(self.cursor_row, String::new());
+                let was_dirty = self.is_dirty();
+                let (start, _) = self.line_byte_range(self.cursor_row);
+                let cur_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(cur_b);
+                self.buf.insert(start, "\n");
+                self.sync_after_edit(was_dirty, ctx);
                 self.cursor_col = 0;
                 self.mode = EditorMode::Insert;
                 self.ensure_cursor_visible();
-                self.mark_dirty(ctx);
                 self.status_msg = String::from("-- INSERT --");
             }
             b'x' => {
@@ -966,6 +1235,20 @@ impl KlastEditActor {
                 self.pending_d = true;
                 self.status_msg = String::from("d... (press 'd' again to delete line)");
                 self.gui_dirty = true;
+            }
+            b'y' => {
+                self.pending_y = true;
+                self.status_msg = String::from("y... (press 'y' again to snarf line)");
+                self.gui_dirty = true;
+            }
+            b'p' => {
+                self.paste_snarf(ctx);
+            }
+            b'u' => {
+                self.perform_undo(ctx);
+            }
+            b'U' => {
+                self.perform_redo(ctx);
             }
             b':' => {
                 self.mode = EditorMode::Command;
@@ -1005,49 +1288,56 @@ impl KlastEditActor {
     fn handle_insert_byte(&mut self, byte: u8, ctx: &mut Context<'_>) {
         match byte {
             b'\r' | b'\n' => {
-                let byte_idx =
-                    Self::char_to_byte_idx(&self.lines[self.cursor_row], self.cursor_col);
-                let tail = self.lines[self.cursor_row].split_off(byte_idx);
-                self.lines.insert(self.cursor_row + 1, tail);
+                let was_dirty = self.is_dirty();
+                let pos = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(pos);
+                self.buf.insert(pos, "\n");
+                self.sync_after_edit(was_dirty, ctx);
                 self.cursor_row += 1;
                 self.cursor_col = 0;
                 self.ensure_cursor_visible();
-                self.mark_dirty(ctx);
             }
             0x08 | 0x7F => {
                 if self.cursor_col > 0 {
-                    let line = &mut self.lines[self.cursor_row];
-                    let start_b = Self::char_to_byte_idx(line, self.cursor_col - 1);
-                    let end_b = Self::char_to_byte_idx(line, self.cursor_col);
-                    line.replace_range(start_b..end_b, "");
+                    let was_dirty = self.is_dirty();
+                    let start_b = self.row_col_to_byte(self.cursor_row, self.cursor_col - 1);
+                    let end_b = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                    self.buf.collapse_dot(end_b);
+                    self.buf.delete_range(start_b, end_b);
+                    self.sync_after_edit(was_dirty, ctx);
                     self.cursor_col -= 1;
                     self.ensure_cursor_visible();
-                    self.mark_dirty(ctx);
                 } else if self.cursor_row > 0 {
-                    let cur_tail = self.lines.remove(self.cursor_row);
+                    let was_dirty = self.is_dirty();
+                    let prev_char_len = Self::char_len(&self.lines[self.cursor_row - 1]);
+                    let (cur_start, _) = self.line_byte_range(self.cursor_row);
+                    self.buf.collapse_dot(cur_start);
+                    self.buf.delete_range(cur_start - 1, cur_start);
+                    self.sync_after_edit(was_dirty, ctx);
                     self.cursor_row -= 1;
-                    let prev_char_len = Self::char_len(&self.lines[self.cursor_row]);
-                    self.lines[self.cursor_row].push_str(&cur_tail);
                     self.cursor_col = prev_char_len;
                     self.ensure_cursor_visible();
-                    self.mark_dirty(ctx);
                 }
             }
             b'\t' => {
-                let line = &mut self.lines[self.cursor_row];
-                let b_idx = Self::char_to_byte_idx(line, self.cursor_col);
-                line.insert_str(b_idx, "    ");
+                let was_dirty = self.is_dirty();
+                let pos = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(pos);
+                self.buf.insert(pos, "    ");
+                self.sync_after_edit(was_dirty, ctx);
                 self.cursor_col += 4;
                 self.ensure_cursor_visible();
-                self.mark_dirty(ctx);
             }
             0x20..=0x7E => {
-                let line = &mut self.lines[self.cursor_row];
-                let b_idx = Self::char_to_byte_idx(line, self.cursor_col);
-                line.insert(b_idx, byte as char);
+                let was_dirty = self.is_dirty();
+                let pos = self.row_col_to_byte(self.cursor_row, self.cursor_col);
+                self.buf.collapse_dot(pos);
+                let mut tmp = [0u8; 4];
+                let ch_str = (byte as char).encode_utf8(&mut tmp);
+                self.buf.insert(pos, ch_str);
+                self.sync_after_edit(was_dirty, ctx);
                 self.cursor_col += 1;
                 self.ensure_cursor_visible();
-                self.mark_dirty(ctx);
             }
             _ => {}
         }
@@ -1116,7 +1406,7 @@ impl KlastEditActor {
         let shown_path: String = self.path.chars().take(max_path_chars).collect();
         dl.draw_text(8, 4, shown_path.clone(), ACME_TAG_FG, None);
         let after_path_x = 8 + (shown_path.chars().count() as u32) * FONT_WIDTH + 6;
-        if self.dirty && after_path_x + 26 < buttons_start_x {
+        if self.is_dirty() && after_path_x + 26 < buttons_start_x {
             dl.fill_rect(Rect::new(after_path_x, 3, 24, 17), ACME_TAG_DIRTY_BG);
             dl.draw_text(after_path_x + 4, 4, " * ", ED_TEXT_BRIGHT, None);
         }
@@ -1358,20 +1648,12 @@ impl Actor for KlastEditActor {
                 self.pending_io = PendingIo::None;
                 match event {
                     StorageEvent::FileData { data, .. } => {
-                        let decoded = core::str::from_utf8(&data).unwrap_or("");
-                        let mut parsed: Vec<String> = decoded
-                            .split('\n')
-                            .map(|l| String::from(l.trim_end_matches('\r')))
-                            .collect();
-                        if parsed.len() > 1 && parsed.last().is_some_and(|s| s.is_empty()) {
-                            parsed.pop();
-                        }
-                        if parsed.is_empty() {
-                            parsed.push(String::new());
-                        }
-                        let line_cnt = parsed.len();
-                        self.lines = parsed;
-                        self.dirty = false;
+                        let ext_changed = io_kind == PendingIo::Reload
+                            && self.buf.externally_modified(&data);
+                        let norm = Self::normalize_loaded_bytes(&data);
+                        self.buf.load_text_with_stamp(&norm, &data);
+                        self.invalidate_and_refresh_lines();
+                        let line_cnt = self.lines.len();
                         self.close_warned_dirty = false;
                         self.cursor_row = 0;
                         self.cursor_col = 0;
@@ -1379,12 +1661,16 @@ impl Actor for KlastEditActor {
                         self.scroll_col = 0;
                         self.sync_window_title(ctx);
                         let verb = if io_kind == PendingIo::Reload {
-                            "Reloaded"
+                            if ext_changed {
+                                "Reloaded (disk updated)"
+                            } else {
+                                "Reloaded"
+                            }
                         } else {
                             "Loaded"
                         };
                         self.status_msg = format!(
-                            "{verb} '{}' ({}L, {}B) | i: Insert | Ctrl+Space: AI | Tab: Tag | :wq",
+                            "{verb} '{}' ({}L, {}B) | i: Insert | u: Undo | Ctrl+Space: AI | :wq",
                             self.path,
                             line_cnt,
                             data.len()
@@ -1392,7 +1678,7 @@ impl Actor for KlastEditActor {
                         self.gui_dirty = true;
                         ctx.emit_console(format!(
                             "[KlastEdit] {} '{}' ({} lines, {} bytes)\n",
-                            verb.to_ascii_lowercase(),
+                            if io_kind == PendingIo::Reload { "reloaded" } else { "loaded" },
                             self.path,
                             line_cnt,
                             data.len()
@@ -1400,7 +1686,7 @@ impl Actor for KlastEditActor {
                     }
 
                     StorageEvent::Ok { message } => {
-                        self.dirty = false;
+                        self.buf.mark_saved_bytes(&self.last_saved_bytes);
                         self.close_warned_dirty = false;
                         self.sync_window_title(ctx);
                         self.status_msg = format!("Saved: {message}");
@@ -1414,10 +1700,10 @@ impl Actor for KlastEditActor {
 
                     StorageEvent::Error { message } => {
                         if io_kind == PendingIo::InitialLoad {
-                            self.lines = vec![String::new()];
-                            self.dirty = false;
+                            self.buf = Buffer::file(&self.path);
+                            self.invalidate_and_refresh_lines();
                             self.status_msg = format!(
-                                "'{}' [New File] | i: Insert | Ctrl+Space: AI | Tab: Tag | :wq",
+                                "'{}' [New File] | i: Insert | u: Undo | Ctrl+Space: AI | :wq",
                                 self.path
                             );
                             ctx.emit_console(format!(
@@ -1446,7 +1732,8 @@ impl Actor for KlastEditActor {
                 }
                 AiEvent::StreamFinished { summary } => {
                     self.ai_completing = false;
-                    self.status_msg = format!("{summary} | Ctrl+Space: more | :wq: Save&Quit");
+                    self.buf.seal_undo_group();
+                    self.status_msg = format!("{summary} | u: Undo | Ctrl+Space: more | :wq");
                     self.gui_dirty = true;
                 }
                 AiEvent::Error { message } => {

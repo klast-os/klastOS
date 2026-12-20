@@ -7,10 +7,10 @@
 //! - Left of the first `|`: buffer label, the square dirty indicator (`□` clean,
 //!   `■` dirty) and the system builtins, rebuilt on every `Get`/`Put` refresh and
 //!   tailored by buffer kind:
-//!   - file:    `<path> Del Snarf Get`, default right ` Put Undo Redo Look`
-//!   - dirty file: same, with the square filled (`■`)
-//!   - directory: `<dir>/ Del Snarf Get`, default right ` `
-//!   - `+Errors`: `<dir>/+Errors Del Snarf`, default right ` `
+//!   - file:       `<path>□ Del Snarf Get`, default right ` Put Undo Redo Look`
+//!   - dirty file: `<path>■ Del Snarf Get`, default right ` Put Undo Redo Look`
+//!   - directory:  `<dir>/□ Del Snarf Get`, default right ` `
+//!   - `+Errors`:  `<dir>/+Errors□ Del Snarf`, default right ` `
 //! - Right of the first `|`: user scratchpad, preserved verbatim across refreshes.
 //!
 //! [`TagBar::working_dir`] derives the parent directory from the path before the first
@@ -104,10 +104,10 @@ impl TagBar {
         Self::for_buffer(buf.path_label(), BufferKind::from_buffer(buf), buf.is_dirty())
     }
 
-    /// Byte offset of the first `|` in the tag text, if any (`find` already returns
-    /// a char-boundary byte index).
+    /// Byte offset of the first `|` in the tag text, if any (`|` is ASCII, so the
+    /// byte offset is always a valid UTF-8 char boundary).
     pub fn split_pos(&self) -> Option<usize> {
-        self.field.text().find('|')
+        self.field.gap_text().find_byte(b'|')
     }
 
     /// Left side of the tag (before the first `|`), with the whitespace directly
@@ -130,8 +130,8 @@ impl TagBar {
     }
 
     /// Rebuilds the system left side for `label`/`kind`/`dirty` while preserving the
-    /// user scratchpad right of `|` verbatim (one undoable transaction). Used on
-    /// `Get`/`Put` refreshes, e.g. to flip the dirty square.
+    /// user scratchpad right of `|`, the user's tag selection (`dot`), and user tag
+    /// undo/redo history without recording fake system undo entries.
     pub fn refresh(&mut self, label: &str, kind: BufferKind, dirty: bool) {
         let new_left = build_left(label, kind, dirty);
         match self.split_pos() {
@@ -139,13 +139,11 @@ impl TagBar {
             // `|` and everything right of it stay untouched.
             Some(p) => {
                 let repl = format!("{new_left} ");
-                self.field.replace_range(0, p, &repl);
+                self.field.replace_untracked(0, p, &repl);
             }
             None => {
-                let right = self.field.text();
-                let full = format!("{new_left} |{right}");
-                let len = self.field.len();
-                self.field.replace_range(0, len, &full);
+                let prefix = format!("{new_left} |");
+                self.field.replace_untracked(0, 0, &prefix);
             }
         }
     }
@@ -155,13 +153,17 @@ impl TagBar {
         self.refresh(buf.path_label(), BufferKind::from_buffer(buf), buf.is_dirty());
     }
 
-    /// Derives the working directory from the path before the first whitespace in the
-    /// tag (`REQ-SH-01`): the parent directory of that path token, keeping the
-    /// trailing `/`. Returns `None` when the token contains no `/` (e.g. `New`).
+    /// Derives the working directory from the path before the first whitespace or
+    /// dirty-square indicator in the tag (`REQ-SH-01`): the parent directory of that
+    /// path token, keeping the trailing `/`. Returns `None` when the token contains
+    /// no `/` (e.g. `New`).
     pub fn working_dir(&self) -> Option<String> {
         let text = self.field.text();
-        let tok = text.split_whitespace().next()?;
-        let tok = tok.trim_end_matches([DIRTY_SQUARE, CLEAN_SQUARE]);
+        let trimmed = text.trim_start();
+        let end = trimmed
+            .find(|c: char| c.is_whitespace() || c == DIRTY_SQUARE || c == CLEAN_SQUARE)
+            .unwrap_or(trimmed.len());
+        let tok = &trimmed[..end];
         let idx = tok.rfind('/')?;
         Some(String::from(&tok[..=idx]))
     }

@@ -81,6 +81,11 @@ impl Buffer {
         self.path.as_deref()
     }
 
+    /// Updates the backing file path (e.g., on `:w <new_path>` / Save-As).
+    pub fn set_path(&mut self, new_path: Option<String>) {
+        self.path = new_path;
+    }
+
     /// Tag-bar label for the buffer: the path, or `New` when untitled.
     pub fn path_label(&self) -> &str {
         self.path.as_deref().unwrap_or(UNTITLED_LABEL)
@@ -126,17 +131,35 @@ impl Buffer {
         self.disk_stamp = Some(disk_stamp(bytes));
     }
 
+    /// Loads normalized UTF-8 `text` (e.g., after CRLF / trailing-newline normalization)
+    /// while recording the FNV-1a [`disk_stamp`] baseline over the raw `disk_bytes`.
+    pub fn load_text_with_stamp(&mut self, text: &str, disk_bytes: &[u8]) {
+        self.field.set_text(text);
+        self.saved_rev = self.field.rev();
+        self.disk_stamp = Some(disk_stamp(disk_bytes));
+    }
+
     /// Serializes the current body for a `Put`/save (raw UTF-8 bytes).
     pub fn to_bytes(&self) -> Vec<u8> {
         self.field.to_bytes()
     }
 
-    /// Marks the current revision as saved and re-baselines the disk stamp on the
-    /// current content.
+    /// Marks the current revision as saved, seals any open typing undo group so
+    /// post-save edits can undo back to this saved point, and re-baselines the disk
+    /// stamp on the current content (or `written_bytes` when provided).
     pub fn mark_saved(&mut self) {
+        self.field.seal_undo_group();
         self.saved_rev = self.field.rev();
         let bytes = self.field.to_bytes();
         self.disk_stamp = Some(disk_stamp(&bytes));
+    }
+
+    /// Marks the current revision as saved against the exact `written_bytes` written
+    /// to storage (e.g., when a trailing newline is normalized on save).
+    pub fn mark_saved_bytes(&mut self, written_bytes: &[u8]) {
+        self.field.seal_undo_group();
+        self.saved_rev = self.field.rev();
+        self.disk_stamp = Some(disk_stamp(written_bytes));
     }
 
     /// Returns `true` when the on-disk `disk_bytes` no longer match the stamp recorded

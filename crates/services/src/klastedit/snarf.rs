@@ -21,7 +21,7 @@ impl SnarfBuffer {
     }
 
     /// Creates a snarf buffer pre-filled with `s`.
-    pub fn from_str(s: &str) -> Self {
+    pub fn with_text(s: &str) -> Self {
         Self {
             text: String::from(s),
         }
@@ -55,5 +55,11 @@ impl SnarfBuffer {
     /// Snarfed text length in bytes.
     pub fn len(&self) -> usize {
         self.text.len()
+    }
+}
+
+impl From<&str> for SnarfBuffer {
+    fn from(s: &str) -> Self {
+        Self::with_text(s)
     }
 }
